@@ -47,7 +47,9 @@ Gamepad is the primary input (Shield controller or any Android pad). Touch contr
 
 ## Building
 
-Android Studio, with Android SDK, NDK 23.2.8568313 and CMake 3.22.1.
+**GitHub Actions** (`.github/workflows/build.yml`) builds the `normal` release APK on every push and PR, signs it with the `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` repository secrets, and uploads `UT99-Shield-apk` as an artifact. Without the secrets (fork PRs) it uploads an unsigned APK. The first key in the keystore is used and its key password must equal the store password.
+
+**Locally:** Android Studio, with Android SDK, NDK 23.2.8568313 and CMake 3.22.1.
 
 ```text
 ./gradlew buildNormalApk
