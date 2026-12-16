@@ -36,6 +36,9 @@ The folder also shows over USB (MTP) under `Android/data/com.ast.ut99/files/perf
 | `swap_ms` | `SDL_GL_SwapWindow` (vsync wait); `render_ms - swap_ms` is the real render CPU cost |
 | `upload_ms`, `uploads` | GL texture uploads |
 | `frame_ms`/`faces_ms`/`texlock_ms`/`submit_ms` (LOD meshes) | per-mesh split: vertex transform (`GetFrame`), face/LOD setup, texture locks, triangle submission to the driver (includes driver vertex copy and flushes) |
+| `bind_ms` | texture change in the driver: bind lookup, `glBindTexture`, any upload (flush excluded) |
+| `shadersw_ms` | shader program switch: `glUseProgram` and attribute setup |
+| `poly_ms` | whole `DrawGouraudPolygon` call (all state checks, the vertex copy, and any flush it triggers) |
 | `gldraw_ms` | time inside `glDrawElements` (all geometry); part of `render_ms` |
 | `light_ms` | mesh vertex lighting batch (normals, lights, fog, projection); part of `mesh_ms` |
 | `level_ms` | level tick: actor ticks, script state code, physics, AI |

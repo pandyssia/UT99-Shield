@@ -681,6 +681,7 @@ void UNOpenGLESRenderDevice::DrawComplexSurface( FSceneNode* Frame, FSurfaceInfo
 void UNOpenGLESRenderDevice::DrawGouraudPolygon( FSceneNode* Frame, FTextureInfo& Texture, FTransTexture** Pts, INT NumPts, DWORD PolyFlags, FSpanBuffer* SpanBuffer )
 {
 	guard(UNOpenGLESRenderDevice::DrawGouraudPolygon);
+	UT99_PERF_SCOPE(UP_Poly);
 
 	const UBOOL IsFog = ( ( PolyFlags & ( PF_RenderFog|PF_Translucent|PF_Modulated ) ) == PF_RenderFog );
 	const UBOOL IsModulated = ( PolyFlags & PF_Modulated );
@@ -1092,6 +1093,7 @@ void UNOpenGLESRenderDevice::SetShader( DWORD ShaderFlags )
 	if( !ShaderInfo || ShaderInfo->Flags != ShaderFlags )
 	{
 		FlushTriangles();
+		UT99_PERF_SCOPE(UP_ShaderSw);
 
 		ShaderInfo = ShaderMap.Find( ShaderFlags );
 		if( !ShaderInfo )
@@ -1410,6 +1412,7 @@ void UNOpenGLESRenderDevice::SetTexture( INT TMU, FTextureInfo& Info, DWORD Poly
 		return;
 
 	FlushTriangles();
+	UT99_PERF_SCOPE(UP_Bind);
 
 	// Make current.
 	Tex.CurrentCacheID = NewCacheID;

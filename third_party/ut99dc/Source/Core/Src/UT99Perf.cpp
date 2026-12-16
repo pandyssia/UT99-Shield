@@ -24,7 +24,7 @@
 CORE_API UBOOL GUT99PerfActive = 0;
 CORE_API INT   GUT99PerfDepth[UP_TimerCount];
 
-static const char* TimerNames[UP_TimerCount]     = { "level", "render", "mesh", "script", "sight", "path", "tick", "swap", "upload", "light", "getframe", "faces", "texlock", "submit", "gldraw" };
+static const char* TimerNames[UP_TimerCount]     = { "level", "render", "mesh", "script", "sight", "path", "tick", "swap", "upload", "light", "getframe", "faces", "texlock", "submit", "gldraw", "bind", "shadersw", "poly" };
 static const char* CounterNames[UC_CounterCount] = { "meshes", "tris", "draws", "texbinds", "shaders", "script_events", "sight_calls", "path_calls", "uploads" };
 
 struct FPerfState
