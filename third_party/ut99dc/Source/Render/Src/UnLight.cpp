@@ -194,6 +194,7 @@ public:
 	void FinishActor();
 	FPlane Light( FTransSample& Point, DWORD PolyFlags );
 	FPlane Fog( FTransSample& Point, DWORD PolyFlags );
+	virtual void LightBatch( FTransSample** Verts, INT Count, DWORD PolyFlags );
 
 	// Constants and types.
 	enum {MAX_LIGHTS=256};
@@ -565,6 +566,155 @@ FPlane FLightManager::Light( FTransSample& Vert, DWORD PolyFlags )
 	unguard;
 }
 #pragma warning (default:4799)
+
+/*------------------------------------------------------------------------------------
+	UT99-Shield: NEON batched vertex lighting (4 vertices per iteration).
+	Same math as FLightManager::Light; reciprocal/rsqrt use refined estimates.
+	Disable at runtime with: adb shell setprop debug.ut99.noneon 1 (then restart the game).
+------------------------------------------------------------------------------------*/
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#define UT99_LIGHT_NEON 1
+#endif
+#ifdef PLATFORM_ANDROID
+#include <android/log.h>
+#include <sys/system_properties.h>
+#endif
+
+#ifdef UT99_LIGHT_NEON
+static inline float32x4_t UT99Recip( float32x4_t x )
+{
+	float32x4_t r = vrecpeq_f32( x );
+	r = vmulq_f32( vrecpsq_f32( x, r ), r );
+	r = vmulq_f32( vrecpsq_f32( x, r ), r );
+	return r;
+}
+static inline float32x4_t UT99Rsqrt( float32x4_t x )
+{
+	float32x4_t r = vrsqrteq_f32( x );
+	r = vmulq_f32( vrsqrtsq_f32( vmulq_f32( x, r ), r ), r );
+	r = vmulq_f32( vrsqrtsq_f32( vmulq_f32( x, r ), r ), r );
+	return r;
+}
+// Transposes four 4-float rows into x,y,z,w lanes.
+static inline void UT99Transpose4( float32x4_t a, float32x4_t b, float32x4_t c, float32x4_t d,
+	float32x4_t& X, float32x4_t& Y, float32x4_t& Z )
+{
+	float32x4x2_t t01 = vtrnq_f32( a, b );
+	float32x4x2_t t23 = vtrnq_f32( c, d );
+	X = vcombine_f32( vget_low_f32 ( t01.val[0] ), vget_low_f32 ( t23.val[0] ) );
+	Y = vcombine_f32( vget_low_f32 ( t01.val[1] ), vget_low_f32 ( t23.val[1] ) );
+	Z = vcombine_f32( vget_high_f32( t01.val[0] ), vget_high_f32( t23.val[0] ) );
+}
+#endif
+
+void FLightManager::LightBatch( FTransSample** V, INT Count, DWORD PolyFlags )
+{
+	INT i = 0;
+#ifdef UT99_LIGHT_NEON
+	static INT Enabled = -1;
+	static INT Checked = 0;
+	static FLOAT MaxErr = 0.f;
+	if( Enabled < 0 )
+	{
+		Enabled = 1;
+#ifdef PLATFORM_ANDROID
+		char Prop[PROP_VALUE_MAX] = {0};
+		if( __system_property_get( "debug.ut99.noneon", Prop ) > 0 && Prop[0] == '1' )
+			Enabled = 0;
+		__android_log_print( ANDROID_LOG_INFO, "UT99Perf", "NEON vertex lighting %s", Enabled ? "ON" : "OFF (debug.ut99.noneon)" );
+#endif
+		UT99PerfSetInfo( "neon_light", Enabled ? "on" : "off" );
+	}
+	if( Enabled && !( PolyFlags & PF_Unlit ) && !( ( PolyFlags & PF_Selected ) && GIsEditor ) )
+	{
+		const float32x4_t D     = vdupq_n_f32( Diffuse * 1.4f );
+		const float32x4_t AmbX  = vdupq_n_f32( AmbientVector.X );
+		const float32x4_t AmbY  = vdupq_n_f32( AmbientVector.Y );
+		const float32x4_t AmbZ  = vdupq_n_f32( AmbientVector.Z );
+		const float32x4_t One   = vdupq_n_f32( 1.f );
+		const float32x4_t Zero  = vdupq_n_f32( 0.f );
+		const float32x4_t Eps   = vdupq_n_f32( 1e-12f );
+		for( ; i + 4 <= Count; i += 4 )
+		{
+			float32x4_t Px, Py, Pz, Nx, Ny, Nz, Nw, Unused;
+			UT99Transpose4( vld1q_f32( &V[i  ]->Point.X ), vld1q_f32( &V[i+1]->Point.X ),
+			                vld1q_f32( &V[i+2]->Point.X ), vld1q_f32( &V[i+3]->Point.X ), Px, Py, Pz );
+			float32x4_t Nw4[4] = { vld1q_f32( &V[i]->Normal.X ), vld1q_f32( &V[i+1]->Normal.X ), vld1q_f32( &V[i+2]->Normal.X ), vld1q_f32( &V[i+3]->Normal.X ) };
+			{
+				float32x4x2_t t01 = vtrnq_f32( Nw4[0], Nw4[1] );
+				float32x4x2_t t23 = vtrnq_f32( Nw4[2], Nw4[3] );
+				Nx = vcombine_f32( vget_low_f32 ( t01.val[0] ), vget_low_f32 ( t23.val[0] ) );
+				Ny = vcombine_f32( vget_low_f32 ( t01.val[1] ), vget_low_f32 ( t23.val[1] ) );
+				Nz = vcombine_f32( vget_high_f32( t01.val[0] ), vget_high_f32( t23.val[0] ) );
+				Nw = vcombine_f32( vget_high_f32( t01.val[1] ), vget_high_f32( t23.val[1] ) );
+				(void)Unused;
+			}
+			float32x4_t PS  = vmlaq_f32( vmlaq_f32( vmulq_f32( Px, Px ), Py, Py ), Pz, Pz );
+			float32x4_t NP  = vmlaq_f32( vmlaq_f32( vmulq_f32( Nx, Px ), Ny, Py ), Nz, Pz );
+			float32x4_t AccR = Zero, AccG = Zero, AccB = Zero;
+			for( FLightInfo* L = FirstLight; L < LastLight; L++ )
+			{
+				if( L->Opt == ALO_NotLight )
+					continue;
+				const float32x4_t Lx = vdupq_n_f32( L->Location.X );
+				const float32x4_t Ly = vdupq_n_f32( L->Location.Y );
+				const float32x4_t Lz = vdupq_n_f32( L->Location.Z );
+				float32x4_t Vx = vsubq_f32( Lx, Px ), Vy = vsubq_f32( Ly, Py ), Vz = vsubq_f32( Lz, Pz );
+				float32x4_t LS = vmlaq_f32( vmlaq_f32( vmulq_f32( Vx, Vx ), Vy, Vy ), Vz, Vz );
+				float32x4_t RS = UT99Rsqrt( vmaxq_f32( LS, Eps ) );
+				float32x4_t Size = vmulq_f32( LS, RS );                       // sqrt(LS)
+				float32x4_t Dot  = vmlaq_f32( vmlaq_f32( vmulq_f32( Vx, Nx ), Vy, Ny ), Vz, Nz );
+				float32x4_t T    = vmlaq_f32( One, Dot, RS );                 // 1 + dot/size
+				float32x4_t G    = vmaxq_f32( vsubq_f32( vmulq_f32( T, T ), vdupq_n_f32( 1.5f ) ), Zero );
+				// Specular: (Light mirrored by plane | Point) - |Point|^2
+				float32x4_t NL   = vmlaq_f32( vmlaq_f32( vmulq_f32( Nx, Lx ), Ny, Ly ), Nz, Lz );
+				float32x4_t LP   = vmlaq_f32( vmlaq_f32( vmulq_f32( Lx, Px ), Ly, Py ), Lz, Pz );
+				float32x4_t Spec = vsubq_f32( vsubq_f32( LP, vmulq_f32( vmulq_n_f32( vsubq_f32( NL, Nw ), 2.f ), NP ) ), PS );
+				float32x4_t RDen = UT99Recip( vmaxq_f32( vmulq_f32( LS, PS ), Eps ) );
+				float32x4_t GS   = vmulq_f32( vmulq_n_f32( vmulq_f32( Spec, Spec ), 6.f ), RDen );
+				GS = vreinterpretq_f32_u32( vandq_u32( vcgtq_f32( Spec, Zero ), vreinterpretq_u32_f32( GS ) ) );
+				G  = vaddq_f32( G, GS );
+				// Radial falloff, then keep positive contributions only.
+				G  = vmulq_f32( G, vmlsq_n_f32( One, Size, L->RRadius ) );
+				G  = vmaxq_f32( G, Zero );
+				AccR = vmlaq_n_f32( AccR, G, L->FloatColor.X );
+				AccG = vmlaq_n_f32( AccG, G, L->FloatColor.Y );
+				AccB = vmlaq_n_f32( AccB, G, L->FloatColor.Z );
+			}
+			float32x4_t OutR = vminq_f32( vmlaq_f32( AmbX, D, AccR ), One );
+			float32x4_t OutG = vminq_f32( vmlaq_f32( AmbY, D, AccG ), One );
+			float32x4_t OutB = vminq_f32( vmlaq_f32( AmbZ, D, AccB ), One );
+			float R[4], Gc[4], B[4];
+			vst1q_f32( R, OutR ); vst1q_f32( Gc, OutG ); vst1q_f32( B, OutB );
+			for( INT k=0; k<4; k++ )
+			{
+				V[i+k]->Light.X = R[k]; V[i+k]->Light.Y = Gc[k]; V[i+k]->Light.Z = B[k]; V[i+k]->Light.W = 0.f;
+			}
+			// Validate against the scalar path for the first batches.
+			if( Checked < 400 )
+			{
+				for( INT k=0; k<4; k++ )
+				{
+					FPlane S = Light( *V[i+k], PolyFlags );
+					FLOAT E = Max( Max( Abs( S.X - R[k] ), Abs( S.Y - Gc[k] ) ), Abs( S.Z - B[k] ) );
+					if( E > MaxErr ) MaxErr = E;
+				}
+				if( ++Checked == 400 )
+				{
+					char Buf[32]; snprintf( Buf, sizeof(Buf), "%.5f", MaxErr );
+					UT99PerfSetInfo( "neon_light_max_err", Buf );
+#ifdef PLATFORM_ANDROID
+					__android_log_print( ANDROID_LOG_INFO, "UT99Perf", "NEON light max abs error vs scalar over 1600 vertices: %.5f", MaxErr );
+#endif
+				}
+			}
+		}
+	}
+#endif
+	for( ; i < Count; i++ )
+		V[i]->Light = Light( *V[i], PolyFlags );
+}
 
 FPlane FLightManager::Fog(FTransSample& Vert, DWORD PolyFlags )
 {

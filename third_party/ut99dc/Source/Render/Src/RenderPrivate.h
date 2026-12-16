@@ -57,6 +57,13 @@ public:
 	virtual void FinishActor()=0;
 	virtual FPlane Light( FTransSample& Point, DWORD ExtraFlags )=0;
 	virtual FPlane Fog( FTransSample& Point, DWORD ExtraFlags )=0;
+	// Lights Count vertices, writing Verts[i]->Light. Default is the scalar path;
+	// FLightManager overrides it with a NEON path (UT99-Shield).
+	virtual void LightBatch( FTransSample** Verts, INT Count, DWORD ExtraFlags )
+	{
+		for( INT i=0; i<Count; i++ )
+			Verts[i]->Light = Light( *Verts[i], ExtraFlags );
+	}
 };
 
 /*------------------------------------------------------------------------------------

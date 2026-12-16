@@ -571,39 +571,46 @@ void URender::DrawMesh
 		ExtraFlags |= GLightManager->SetupForActor( Frame, Owner, LeafLights, Volumetrics );
 		STAT(unclock(GStat.MeshLightSetupTime));
 
-		// Perform all vertex lighting.
+		// Perform all vertex lighting. UT99-Shield: batched (NEON) lighting.
 		guardSlow(Light);
-		for( INT i=0; i<VisibleTriangles; i++ )
 		{
-			FMeshTri& Tri = *TriPool[i].Tri;
-			for( INT j=0; j<3; j++ )
+			UT99_PERF_SCOPE(UP_Light);
+			FTransSample** ToLight = New<FTransSample*>( GMem, Max( Mesh->FrameVerts, 1 ) );
+			INT NumToLight = 0;
+			for( INT i=0; i<VisibleTriangles; i++ )
 			{
-				INT iVert = Tri.iVertex[j];
-				FTransSample& Vert = Samples[iVert];
-				if( Vert.Light.X == -1 )
+				FMeshTri& Tri = *TriPool[i].Tri;
+				for( INT j=0; j<3; j++ )
 				{
-					// Compute vertex normal.
-					FVector Norm(0,0,0);
-					FMeshVertConnect& Connect = Mesh->Connects(iVert);
-					for( INT k=0; k<Connect.NumVertTriangles; k++ )
-						Norm += TriNormals[Mesh->VertLinks(Connect.TriangleListOffset + k)];
-					Vert.Normal = FPlane( Vert.Point, Norm * DivSqrtApprox(Norm.SizeSquared()) );
-
-					// Fatten it if desired.
-					if( Fatten )
+					INT iVert = Tri.iVertex[j];
+					FTransSample& Vert = Samples[iVert];
+					if( Vert.Light.X == -1 )
 					{
-						Vert.Point += Vert.Normal * Fatness;
-						Vert.ComputeOutcode( Frame );
+						// Compute vertex normal.
+						FVector Norm(0,0,0);
+						FMeshVertConnect& Connect = Mesh->Connects(iVert);
+						for( INT k=0; k<Connect.NumVertTriangles; k++ )
+							Norm += TriNormals[Mesh->VertLinks(Connect.TriangleListOffset + k)];
+						Vert.Normal = FPlane( Vert.Point, Norm * DivSqrtApprox(Norm.SizeSquared()) );
+
+						// Fatten it if desired.
+						if( Fatten )
+						{
+							Vert.Point += Vert.Normal * Fatness;
+							Vert.ComputeOutcode( Frame );
+						}
+						Vert.Light.X = -2; // queued
+						ToLight[NumToLight++] = &Vert;
 					}
-
-					// Compute effect of each lightsource on this vertex.
-					Vert.Light = GLightManager->Light( Vert, ExtraFlags );
-					Vert.Fog   = GLightManager->Fog  ( Vert, ExtraFlags );
-
-					// Project it.
-					if( !Vert.Flags )
-						Vert.Project( Frame );
 				}
+			}
+			GLightManager->LightBatch( ToLight, NumToLight, ExtraFlags );
+			for( INT j=0; j<NumToLight; j++ )
+			{
+				FTransSample& Vert = *ToLight[j];
+				Vert.Fog = GLightManager->Fog( Vert, ExtraFlags );
+				if( !Vert.Flags )
+					Vert.Project( Frame );
 			}
 		}
 		unguardSlow;

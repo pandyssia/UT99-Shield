@@ -35,6 +35,7 @@ The folder also shows over USB (MTP) under `Android/data/com.ast.ut99/files/perf
 | `tick_ms` | whole `UGameEngine::Tick`; `frame_ms - tick_ms` is the main loop outside it (tick-rate sleep, message pump) |
 | `swap_ms` | `SDL_GL_SwapWindow` (vsync wait); `render_ms - swap_ms` is the real render CPU cost |
 | `upload_ms`, `uploads` | GL texture uploads |
+| `light_ms` | mesh vertex lighting batch (normals, lights, fog, projection); part of `mesh_ms` |
 | `level_ms` | level tick: actor ticks, script state code, physics, AI |
 | `render_ms` | `Client->Tick()`: world draw plus driver |
 | `mesh_ms` | time inside `DrawMesh` (actor meshes, including CPU lighting); part of `render_ms` |

@@ -596,36 +596,40 @@ void URender::DrawLodMesh
 		STAT(unclock(GStat.MeshLightSetupTime));
 
 	STAT(clock(GStat.MeshLightTime)); 
-	// Perform all vertex lighting.
+	// Perform all vertex lighting. UT99-Shield: normals first, then lights in batches (NEON), then fog/projection.
 	INT i;
-	for( i=0; i<VertexSubset; i++ )
+	{
+		UT99_PERF_SCOPE(UP_Light);
+		FTransSample** ToLight = New<FTransSample*>( GMem, Max( VertexSubset, 1 ) );
+		INT NumToLight = 0;
+		for( i=0; i<VertexSubset; i++ )
 		{
 			FTransSample& Vert = Samples[i];
 			if( Vert.Light.X == -1 ) // Only light/project if part of a visible triangle.
 			{
 				// Efficiency warning: FPlane ctor has an implicit dot prodoct.
-				Vert.Normal = FPlane( Vert.Point, Vert.Normal * DivSqrtApprox(Vert.Normal.SizeSquared()+0.001f) );					
-					
+				Vert.Normal = FPlane( Vert.Point, Vert.Normal * DivSqrtApprox(Vert.Normal.SizeSquared()+0.001f) );
+
 				// Fatten it if desired.
-				
 				if( Fatten )
 				{
 					Vert.Point += Vert.Normal * Fatness;
 					Vert.ComputeOutcode( Frame );
 				}
-				
-
-				// Compute effect of each lightsource on this vertex.
-				Vert.Light = GLightManager->Light( Vert, ExtraFlags );
-				Vert.Fog   = GLightManager->Fog  ( Vert, ExtraFlags );
-
-				// Project it: 
-				if( !Vert.Flags ) // Project if visible only.
-				{
-					Vert.Project( Frame );
-				}
+				Vert.Light.X = -2; // queued
+				ToLight[NumToLight++] = &Vert;
 			}
 		}
+		GLightManager->LightBatch( ToLight, NumToLight, ExtraFlags );
+		for( INT j=0; j<NumToLight; j++ )
+		{
+			FTransSample& Vert = *ToLight[j];
+			Vert.Fog = GLightManager->Fog( Vert, ExtraFlags );
+			// Project it: 
+			if( !Vert.Flags ) // Project if visible only.
+				Vert.Project( Frame );
+		}
+	}
 		STAT(unclock(GStat.MeshLightTime));
 
 		// Draw the triangles.
