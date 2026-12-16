@@ -3,7 +3,12 @@
 import csv, statistics as st, sys, collections
 
 def main(fn):
-    rows = [r for r in list(csv.DictReader(open(fn)))[1:] if r.get('pawns') not in (None, '')]
+    rd = csv.reader(open(fn)); hdr = next(rd); seen = {}
+    for i, h in enumerate(hdr):  # old builds named two columns frame_ms; the 2nd is the GetFrame transform timer
+        if h in seen: hdr[i] = 'getframe_ms'
+        seen[h] = 1
+    rows = [dict(zip(hdr, r)) for r in rd][1:]
+    rows = [r for r in rows if r.get('pawns') not in (None, '') and len(r) == len(hdr)]
     F = lambda r, k: float(r[k])
     fm = sorted(F(r, 'frame_ms') for r in rows); n = len(fm)
     print(f'{n} frames, {F(rows[-1], "t"):.0f} s, maps: {dict(collections.Counter(r["map"] for r in rows))}')
