@@ -24,4 +24,4 @@ If you hear crackling, raise `audio_samples` to 1024 or `audio_queue` to 2. Chec
 adb logcat -d | grep -i -E "AudioTrack|audio opened"
 ```
 
-Not yet built or heard on the device. Music (libxmp) follows `AudioRate`, so it should follow the new rate.
+Result: the log shows `AUDIO_OUTPUT_FLAG_FAST accepted`, and the delay is gone by ear. Music (libxmp) follows the output rate. In the main menu the mixer thread, which includes music, used about 1.7% of one core at 48 kHz (1.0% at 22,050 Hz), and all audio threads together about 4%. A fight with many simultaneous sounds was not measured.

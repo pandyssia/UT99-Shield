@@ -1,31 +1,20 @@
-# Performance: many NPCs on the Shield Tablet
+# Performance: many bots on the Shield Tablet
 
-Status: **hypotheses from code reading. Nothing profiled on a device yet.**
-Device rules and measurements: `AGENTS.md`, `docs/k1-reference.md`.
+Device rules and hardware measurements: `AGENTS.md`, `docs/k1-reference.md`.
 
-## Why it lags with many bots
+## What the lag was
 
-The engine (Unreal Engine 1) is single-threaded: one Cortex-A15 core does game logic, bot AI, lighting and draw submission. The other three cores idle. Cost grows with the number of visible bots.
+Frame time in busy fights was CPU time on the single game thread. The GPU needed only 6 to 7 ms. Mesh drawing was 8.9 ms of a 20.8 ms busy frame, and most of that was handing triangles to the GL driver one at a time. Vertex lighting, the first suspect, was only about 0.16 ms.
 
-| # | Cost | Where |
-|---|---|---|
-| 1 | Per-vertex CPU lighting for every visible mesh: normals, `GLightManager->Light()` and `Fog()` per vertex per light, CPU projection. Curved-surface subdivision is forced off (`PF_Flat`). Bot (LOD) meshes take the `DrawLodMesh` path in `UnMeshRnLOD.h`, same lighting idea | `Render/Src/UnMeshRn.cpp` (~480-600), `UnMeshRnLOD.h` |
-| 2 | One `DrawGouraudPolygon` per triangle; vertices copied float by float; flush on each texture or shader change (each bot skin) | `NOpenGLESDrv/NOpenGLESDrv.cpp` (`DrawGouraudPolygon`, `SetTexture`, `SetShader`), `NOpenGLESDrvPrivate.h` (`FlushTriangles`) |
-| 3 | Bot AI in UnrealScript, line-of-sight checks between pawns (about bots squared), breadth-first pathfinding | `Core/Src/UnCorSc.cpp`, `Engine/Src/UnScript.cpp`, `UnPawn.cpp` (`LineOfSightTo`, `ShowSelf`), `UnRoute.cpp` |
-| 4 | `clock()` timers calling `SDL_GetPerformanceCounter` in per-actor and per-triangle code (`STATS=1`); `guard` try/catch wrappers limit inlining | `Core/Inc/UnFile.h`, `UnBuild.h`, `UnUnix.cpp` |
-| 5 | Generic 32-bit codegen (no `vfma`, `sdiv`) | `app/src/main/cpp/CMakeLists.txt` |
-| 6 | Generated ini enables `HighDetailActors`, `VolumetricLighting`, `Coronas`, dynamic lights | `app/src/main/java/com/ast/ut99/UT99Paths.java` (~1160) |
+## What fixed most of it
 
-The adaptive actor-light LOD in `UnRender.cpp` (~538-565) appears to be inside an `#ifdef` that this build may not enable. Verify.
-
-## Done
-
-- K1 compiler flags (`UT99_SHIELD_K1_TUNE`).
-- Profiling timers compiled out (`UT99_DISABLE_CLOCK`).
+- Streaming vertices through a ring buffer instead of client memory.
+- Reading the widescreen config once per frame instead of once per triangle (shipped together with the ring buffer, so their gains are not separated).
+- Running GL calls and the buffer swap on a second thread.
 
 ## Measured results
 
-`DM-Liandri` bot matches on the Shield Tablet K1, captured with a temporary in-game profiler (since removed; it is in git history up to commit `dd2f8aa`). Different matches, so treat small differences with caution.
+`DM-Liandri` bot matches, captured with a temporary in-game profiler (removed since; it is in git history at commit `dd2f8aa`). These were different matches, not a controlled A/B, so treat small differences with caution.
 
 | Build | Average frame | 95th percentile | Frames over 20 ms |
 |---|---|---|---|
@@ -33,10 +22,10 @@ The adaptive actor-light LOD in `UnRender.cpp` (~538-565) appears to be inside a
 | Ring buffer and per-frame config read | 17.3 ms | 21.6 ms | 10% |
 | Render thread | 16.9 ms | 19.2 ms | 3.9% |
 
-Open: frames over 33 ms rose from 0.27% to 0.83% with the render thread. Cause unknown.
+In busy frames (15 or more meshes) with the render thread, the game thread used 12.2 ms of CPU on average, and 1.6% of them needed more than 16.7 ms. The level tick (scripts and AI) was about 3 ms.
 
-## Candidate changes (not planned)
+## Open
 
-1. Cap actor lights per mesh and use stronger mesh LOD.
-2. Throttle bot sight checks and path searches.
-3. Find the cause of the rare frames over 33 ms with the render thread on.
+- The 99th percentile rose from 26.5 to 32.7 ms with the render thread, and frames over 33 ms from 0.27% to 0.83%. Cause unknown; CPU clock scaling is one untested guess.
+- The render thread can add up to one frame of input delay.
+- The display is not locked at 60 fps in every fight.

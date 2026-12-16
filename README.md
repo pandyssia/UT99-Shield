@@ -10,23 +10,26 @@ A fork of [Andiweli/UT99-Android](https://github.com/Andiweli/UT99-Android) (rem
 
 ## Goal
 
-Hold a stable frame rate when several NPCs/bots are visible at once. On the K1 the engine is limited by one CPU thread, not by the GPU. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the analysis and the plan, and [SHIELD.md](SHIELD.md) for status.
+Hold a stable frame rate when many bots are on screen. On the K1 the limit was the CPU, not the GPU: the engine ran game logic and OpenGL submission on one thread.
 
 Differences from upstream:
 
 | Change | Switch | Default |
 |---|---|---|
-| armeabi-v7a built for Cortex-A15 (`-mcpu=cortex-a15 -mfpu=neon-vfpv4`) | `UT99_SHIELD_K1_TUNE` | ON |
-| `clock()`/`unclock()` profiling timers compiled out (`stat` timings read 0) | `UT99_DISABLE_CLOCK` | ON |
+| OpenGL calls run on a second thread, at most one frame behind | `debug.ut99.renderthread` (0 off, 1 record on the game thread, 2 threaded) | 2 |
+| Vertices and indices stream through a ring buffer | `debug.ut99.noring=1` turns it off, and the render thread with it | on |
+| NEON vertex lighting ([docs/NEON.md](docs/NEON.md)) | `debug.ut99.noneon=1` turns it off | on |
+| Low-latency 48 kHz audio ([docs/AUDIO.md](docs/AUDIO.md)) | `debug.ut99.audio_rate`, `audio_samples`, `audio_queue` | 48000, 512, 1 |
+| Widescreen config and FOV math cached per frame instead of per triangle | none | on |
+| armeabi-v7a only, built for Cortex-A15 (`-mcpu=cortex-a15 -mfpu=neon-vfpv4`) | CMake `UT99_SHIELD_K1_TUNE` | ON |
+| `clock()`/`unclock()` engine timers compiled out (`stat` timings read 0) | CMake `UT99_DISABLE_CLOCK` | ON |
+
+The `debug.*` switches are Android system properties. Set them with `adb shell setprop <name> <value>` and restart the game; a tablet reboot clears them.
+
+On `DM-Liandri` bot matches, frames over 20 ms fell from 32% to 3.9%. Numbers and open issues: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 > [!WARNING]
-> The K1-tuned 32-bit library crashes (illegal instruction) on CPUs without VFPv4/IDIV, such as the OUYA's Cortex-A9. Build with `-DUT99_SHIELD_K1_TUNE=OFF` for those devices.
-
-Nothing here has been built or measured on a device yet. Performance claims in the docs are hypotheses until profiled.
-
-## Render thread
-
-OpenGL calls run on a second thread, at most one frame behind. To turn it off, run `adb shell setprop debug.ut99.renderthread 0` and restart the game (`2` is the default; `debug.ut99.noring=1` also disables it).
+> The K1-tuned library crashes (illegal instruction) on CPUs without VFPv4/IDIV, such as the OUYA's Cortex-A9. Build with `-DUT99_SHIELD_K1_TUNE=OFF` for those devices.
 
 ## Target device
 
