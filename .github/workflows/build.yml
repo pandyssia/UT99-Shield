@@ -34,7 +34,13 @@ jobs:
       - name: Build normal release APK (unsigned)
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleNormalRelease
+          set +e
+          ./gradlew --no-daemon assembleNormalRelease 2>&1 | tee build.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" -ne 0 ]; then
+            grep -E "error:|undefined reference|FAILED" build.log | head -30 | while IFS= read -r l; do echo "::error::${l:0:400}"; done
+          fi
+          exit $RC
 
       - name: Sign APK
         id: sign
