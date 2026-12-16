@@ -8,10 +8,11 @@
 #define UT99PERF_H
 
 // Timers (seconds per frame, summed). Script is inclusive of Sight/Path.
-enum { UP_Level, UP_Render, UP_Mesh, UP_Script, UP_Sight, UP_Path, UP_TimerCount };
+// Tick = whole UGameEngine::Tick; Swap = SDL_GL_SwapWindow (vsync wait); Upload = GL texture upload.
+enum { UP_Level, UP_Render, UP_Mesh, UP_Script, UP_Sight, UP_Path, UP_Tick, UP_Swap, UP_Upload, UP_TimerCount };
 // Counters (per frame, summed).
 enum { UC_Meshes, UC_Tris, UC_DrawCalls, UC_TexBinds, UC_ShaderSwitch,
-       UC_ScriptEvents, UC_SightCalls, UC_PathCalls, UC_CounterCount };
+       UC_ScriptEvents, UC_SightCalls, UC_PathCalls, UC_Uploads, UC_CounterCount };
 
 extern CORE_API UBOOL GUT99PerfActive;
 extern CORE_API INT   GUT99PerfDepth[UP_TimerCount];

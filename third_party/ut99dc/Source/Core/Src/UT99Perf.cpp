@@ -24,8 +24,8 @@
 CORE_API UBOOL GUT99PerfActive = 0;
 CORE_API INT   GUT99PerfDepth[UP_TimerCount];
 
-static const char* TimerNames[UP_TimerCount]     = { "level", "render", "mesh", "script", "sight", "path" };
-static const char* CounterNames[UC_CounterCount] = { "meshes", "tris", "draws", "texbinds", "shaders", "script_events", "sight_calls", "path_calls" };
+static const char* TimerNames[UP_TimerCount]     = { "level", "render", "mesh", "script", "sight", "path", "tick", "swap", "upload" };
+static const char* CounterNames[UC_CounterCount] = { "meshes", "tris", "draws", "texbinds", "shaders", "script_events", "sight_calls", "path_calls", "uploads" };
 
 struct FPerfState
 {
@@ -220,8 +220,22 @@ static void PollInput()
 #endif
 }
 
+#if defined(PLATFORM_SDL)
+// Android lifecycle: write a summary when the app goes to the background and close on terminate.
+static int SDLCALL PerfEventWatch( void*, SDL_Event* E )
+{
+	if( E->type == SDL_APP_WILLENTERBACKGROUND && GP.Csv ) { fflush( GP.Csv ); WriteSummary(); PerfLog( "PERF: summary written (background)" ); }
+	else if( E->type == SDL_APP_TERMINATING ) StopCapture();
+	return 1;
+}
+#endif
+
 CORE_API void UT99PerfFrameBegin()
 {
+#if defined(UT99_PERF_AUTOSTART) && defined(PLATFORM_SDL)
+	static UBOOL Init = 0;
+	if( !Init ) { Init = 1; SDL_AddEventWatch( PerfEventWatch, NULL ); StartCapture(); }
+#endif
 	PollInput();
 	if( !GUT99PerfActive ) return;
 	GP.FrameBeginTime = UT99PerfNow();
@@ -231,6 +245,7 @@ CORE_API void UT99PerfFrameEnd( INT Pawns, INT Actors, const TCHAR* MapName )
 {
 	if( !GUT99PerfActive || !GP.Csv ) return;
 	DOUBLE Now = GP.FrameBeginTime;
+	GP.Timers[UP_Tick] += UT99PerfNow() - Now;   // whole UGameEngine::Tick
 	DOUBLE FrameMs = ( Now - GP.LastFrameBegin ) * 1000.0;
 	GP.LastFrameBegin = Now;
 	if( GP.Frames == 0 ) FrameMs = 0;   // first row has no interval
@@ -250,6 +265,7 @@ CORE_API void UT99PerfFrameEnd( INT Pawns, INT Actors, const TCHAR* MapName )
 	if( Map != GP.LastMap ) { UT99PerfSetInfo( "map", Map.c_str() ); GP.LastMap = Map; }
 	GP.PendingNote.clear();
 	GP.Frames++;
+
 	memset( GP.Timers, 0, sizeof(GP.Timers) ); memset( GP.Counters, 0, sizeof(GP.Counters) );
 	if( Now - GP.LastFlush > 5.0 ) { fflush( GP.Csv ); GP.LastFlush = Now; }
 }

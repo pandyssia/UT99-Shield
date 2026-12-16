@@ -6,7 +6,8 @@ Instrumentation added in `Core/Src/UT99Perf.cpp` (`UT99Perf.h`). Inactive cost: 
 
 | Action | How |
 |---|---|
-| Start / stop | console `PERF START` / `PERF STOP`, key **F9**, controller **L3+R3 held 1 s**, or **4 fingers held 1 s** on the touchscreen |
+| Start | automatic at launch (build option `UT99_PERF_AUTOSTART`). Summary `.txt` is written when the app goes to the background |
+| Stop | console `PERF START` / `PERF STOP`, key **F9**, controller **L3+R3 held 1 s**, or **4 fingers held 1 s** on the touchscreen |
 | Mark an event | `PERF MARK <text>`, key **F10**, or a quick **L3+R3 tap** while recording |
 | Save a snapshot | `PERF SAVE` (stop always saves) |
 | Status | `PERF` |
@@ -31,6 +32,9 @@ The folder also shows over USB (MTP) under `Android/data/com.ast.ut99/files/perf
 | Column | Meaning |
 |---|---|
 | `t`, `frame_ms` | seconds since start; wall time since the previous frame (includes tick-rate sleep) |
+| `tick_ms` | whole `UGameEngine::Tick`; `frame_ms - tick_ms` is the main loop outside it (tick-rate sleep, message pump) |
+| `swap_ms` | `SDL_GL_SwapWindow` (vsync wait); `render_ms - swap_ms` is the real render CPU cost |
+| `upload_ms`, `uploads` | GL texture uploads |
 | `level_ms` | level tick: actor ticks, script state code, physics, AI |
 | `render_ms` | `Client->Tick()`: world draw plus driver |
 | `mesh_ms` | time inside `DrawMesh` (actor meshes, including CPU lighting); part of `render_ms` |
@@ -40,6 +44,8 @@ The folder also shows over USB (MTP) under `Android/data/com.ast.ut99/files/perf
 | `draws`, `texbinds`, `shaders` | `glDrawElements` calls, texture binds, program switches |
 | `script_events`, `sight_calls`, `path_calls` | call counts |
 | `pawns`, `actors`, `map`, `note` | pawn list length, level actor count, map, marks |
+
+Summarize a pulled CSV on the PC: `python tools/perf_summary.py perf_*.csv`.
 
 ## Summary file
 

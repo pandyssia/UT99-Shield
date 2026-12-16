@@ -24,6 +24,11 @@ option(UT99_DISABLE_CLOCK "Compile out clock()/unclock() profiling timers" ON)
 if(UT99_DISABLE_CLOCK)
     add_compile_definitions(UT99_DISABLE_CLOCK=1)
 endif()
+# Start the in-game perf capture at launch; the summary is written when the app goes to the background.
+option(UT99_PERF_AUTOSTART "Start perf capture automatically at launch" ON)
+if(UT99_PERF_AUTOSTART)
+    add_compile_definitions(UT99_PERF_AUTOSTART=1)
+endif()
 
 if(ANDROID_ABI STREQUAL "armeabi-v7a")
     add_compile_options(-marm)

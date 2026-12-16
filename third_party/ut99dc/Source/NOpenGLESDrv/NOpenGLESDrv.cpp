@@ -1444,6 +1444,8 @@ void UNOpenGLESRenderDevice::SetTexture( INT TMU, FTextureInfo& Info, DWORD Poly
 void UNOpenGLESRenderDevice::UploadTexture( FTextureInfo& Info, UBOOL Masked, UBOOL NewTexture )
 {
 	guard(UNOpenGLESRenderDevice::UploadTexture);
+	UT99_PERF_SCOPE(UP_Upload);
+	UT99_PERF_COUNT(UC_Uploads,1);
 
 	if( !Info.Mips[0] )
 	{

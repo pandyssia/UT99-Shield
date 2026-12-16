@@ -4287,7 +4287,10 @@ void UNSDLViewport::Unlock( UBOOL Blit )
 		if( GLCtx )
 		{
 
-			SDL_GL_SwapWindow( hWnd );
+			{
+				UT99_PERF_SCOPE(UP_Swap);
+				SDL_GL_SwapWindow( hWnd );
+			}
 		}
 		else if( SDLRen && SDLTex )
 		{
