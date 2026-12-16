@@ -21,7 +21,11 @@
 #endif
 #include <time.h>
 #ifdef UT99_LOADPROF_RESTORE_UE_CLOCK_MACRO
+#if UT99_DISABLE_CLOCK
+#define clock(Timer)   {}
+#else
 #define clock(Timer)   {Timer -= appCycles();}
+#endif
 #undef UT99_LOADPROF_RESTORE_UE_CLOCK_MACRO
 #endif
 #endif

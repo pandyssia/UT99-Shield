@@ -13,9 +13,26 @@ endif()
 # variables for 32-bit ARM only. Supplying them globally makes CMake abort
 # while configuring arm64-v8a. Preserve the former full ARM instruction mode
 # for the OUYA/armeabi-v7a build as a compiler option after project() instead.
+# UT99_SHIELD_K1_TUNE: this fork targets the NVIDIA Shield Tablet (Tegra K1,
+# Cortex-A15 r3p3, VFPv4 + NEON + IDIV). Tuned code faults with SIGILL on older
+# 32-bit CPUs (e.g. OUYA's Cortex-A9), so build with -DUT99_SHIELD_K1_TUNE=OFF
+# for a generic armeabi-v7a library.
+option(UT99_SHIELD_K1_TUNE "Tune armeabi-v7a for Tegra K1 (Cortex-A15)" ON)
+# Timing macros (clock/unclock) call SDL_GetPerformanceCounter around per-actor
+# and per-triangle code. They only feed the `stat` overlays; compile them out.
+option(UT99_DISABLE_CLOCK "Compile out clock()/unclock() profiling timers" ON)
+if(UT99_DISABLE_CLOCK)
+    add_compile_definitions(UT99_DISABLE_CLOCK=1)
+endif()
+
 if(ANDROID_ABI STREQUAL "armeabi-v7a")
     add_compile_options(-marm)
-    message(STATUS "UT99 Android ABI: armeabi-v7a (ARM instruction mode, no mandatory NEON)")
+    if(UT99_SHIELD_K1_TUNE)
+        add_compile_options(-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp)
+        message(STATUS "UT99 Android ABI: armeabi-v7a tuned for Tegra K1 (cortex-a15, neon-vfpv4)")
+    else()
+        message(STATUS "UT99 Android ABI: armeabi-v7a (ARM instruction mode, no mandatory NEON)")
+    endif()
 else()
     message(STATUS "UT99 Android ABI: arm64-v8a (native AArch64; Android API 21 minimum)")
 endif()

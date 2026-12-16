@@ -163,8 +163,14 @@ CORE_API void VARARGS appThrowf( const TCHAR* Fmt, ... );
 //
 // Normal timing.
 //
-#define clock(Timer)   {Timer -= appCycles();}
-#define unclock(Timer) {Timer += appCycles()-34;}
+#if UT99_DISABLE_CLOCK
+	// UT99_SHIELD_K1_TUNE: profiling timers cost a clock_gettime per call.
+	#define clock(Timer)   {}
+	#define unclock(Timer) {}
+#else
+	#define clock(Timer)   {Timer -= appCycles();}
+	#define unclock(Timer) {Timer += appCycles()-34;}
+#endif
 
 //
 // Performance critical timing.
