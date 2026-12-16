@@ -24,3 +24,5 @@ the game is single-threaded and the cost scales with bots on the CPU:
 - Compare 1/4/8 bot frame times before and after each change
 
 Not yet built or run on a device.
+
+See `README.md`, `ROADMAP.md` and `docs/PERFORMANCE.md` for the current plan.

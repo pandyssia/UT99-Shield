@@ -1,206 +1,67 @@
-<img width="2172" height="724" alt="image" src="https://github.com/Andiweli/UT99-Android/blob/master/images/unreal-header.jpg" />
+# UT99-Shield
 
-# Unreal Tournament (UT99) Android
+Unreal Tournament (UT99) for the **NVIDIA Shield Tablet (Tegra K1, Android 7.0)**, tuned for smooth play with many bots on screen.
 
-<p align="left">
-  <a href="README.md">README</a>
-  &nbsp;|&nbsp;
-  <a href="ROADMAP.md">ROADMAP</a>
-  &nbsp;|&nbsp;
-  <a href="https://github.com/Andiweli/UT99-Android/releases">DOWNLOAD</a>
-</p>
-
-![OS](https://img.shields.io/badge/up%20to-Android%2016-green)
-![Architecture](https://img.shields.io/badge/architecture-32/64bit-orange.svg)
-![AI](https://img.shields.io/badge/AI-assisted%20coding-6e7781)
-![Controller](https://img.shields.io/badge/Controls-Gamepad/Touch/Keyb-blueviolet)
-![Multiplayer](https://img.shields.io/badge/Multiplayer-local%20WiFi-blueviolet)
-
-[![Join The Lair on Discord](https://img.shields.io/badge/Discord-The%20Lair-5865F2?logo=discord&logoColor=white)](https://discord.gg/AB3WVBqD5G)
-[![Support via PayPal](https://img.shields.io/badge/Support%20via-PayPal-0070BA?logo=paypal&logoColor=white)](https://paypal.me/andiweli)
-
+A fork of [Andiweli/UT99-Android](https://github.com/Andiweli/UT99-Android) (remote `upstream`), which is built on the ut99dc Unreal Engine 1 port (bundled in `third_party/`) and SDL2 / OpenGL ES.
 
 > [!NOTE]
-> Unofficial fan port.  
-> No game data included.  
-> Several bugs with triggers and events not starting 100%.  
-> Requires legally obtained Unreal Tournament v1.400 game files.  
-> This project is not official and is not endorsed by Epic Games.
+> Unofficial fan port. No game data included. You need your own legal copy of Unreal Tournament v1.400.
+> Not affiliated with or endorsed by Epic Games. Non-commercial use only.
 
-> [!IMPORTANT]
-> Video games on smartphones are great, but not user-friendly if they require more than two thumbs to control. For this reason, this port is designed for controller input only and does only offer basic touchscreen controls.
->
-> This project is for preservation, experimentation and personal use only.  
-> Unreal Tournament, Unreal Engine and related trademarks are owned by Epic Games.  
-> This project is not affiliated with or endorsed by Epic Games.
+## Goal
 
----
+Hold a stable frame rate when several NPCs/bots are visible at once. On the K1 the engine is limited by one CPU thread, not by the GPU. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the analysis and the plan, and [SHIELD.md](SHIELD.md) for status.
 
-## ▣ Screenshots
+Differences from upstream:
 
-<img width="1920" height="1080" alt="ut99-0" src="https://github.com/user-attachments/assets/e7b74300-e685-47fb-82f8-4a81405855e2" />
-<img width="1920" height="1080" alt="ut99-1" src="https://github.com/user-attachments/assets/81ffadd5-bf30-4444-ab3b-698c4e56430f" />
-<img width="1920" height="1080" alt="ut99-2" src="https://github.com/user-attachments/assets/516263cf-caba-44e3-95f4-4b0852e79780" />
+| Change | Switch | Default |
+|---|---|---|
+| armeabi-v7a built for Cortex-A15 (`-mcpu=cortex-a15 -mfpu=neon-vfpv4`) | `UT99_SHIELD_K1_TUNE` | ON |
+| `clock()`/`unclock()` profiling timers compiled out (`stat` timings read 0) | `UT99_DISABLE_CLOCK` | ON |
 
----
+> [!WARNING]
+> The K1-tuned 32-bit library crashes (illegal instruction) on CPUs without VFPv4/IDIV, such as the OUYA's Cortex-A9. Build with `-DUT99_SHIELD_K1_TUNE=OFF` for those devices.
 
-## ◈ Features
+Nothing here has been built or measured on a device yet. Performance claims in the docs are hypotheses until profiled.
 
-- Android support Android 4.x (OUYA) up to Android 16
-- Improved Game Data Import – Unreal Tournament data can be imported via folder or ZIP selection and automatically installs to the app's data folder
-- Android Storage Access Fixed – SAF support added for modern Android versions where direct SD/file access is restricted
-- Legacy storage behavior friendly for old sideload devices (place game data on your microSD/UT99 folder)
-- Local WiFi multiplayer and botmatches are available
-- Added touch controls featuring *RetroTouch* for use without a controller
-- Added keyboard support (tested with Chromebook)
+## Target device
 
-> [!NOTE]
-> Expect occasional issues, especially on very old Android devices or unusual controller mappings.
+- NVIDIA Shield Tablet / K1, 4x Cortex-A15, 2 GB RAM, 1920x1200, Android 7.0 (API 24)
+- OpenGL ES 3.2 driver; this port uses the ES 2.0 renderer
+- Facts and benchmark data: [AGENTS.md](AGENTS.md), [docs/k1-reference.md](docs/k1-reference.md)
+- Static checks: `python3 tools/k1_lint.py --root .`
 
----
+## Game data
 
-## ▣ Requirements
-
-- Android device with OpenGL ES 2.0 support.
-- Android 4.1 / API 16 or newer.
-- A compatible device.
-- Android-compatible game controller recommended.
-- Original Unreal Tournament / UT99 PC game data v400.
-
-Required game data folders:
+Provide these folders, extracted or as a ZIP, from your own UT99 v400 install:
 
 ```text
-UnrealTournament/
-├── System/
-├── Maps/
-├── Textures/
-├── Sounds/
-└── Music/
+System/  Maps/  Textures/  Sounds/  Music/
 ```
 
-The installer accepts the folders either directly at the selected root or inside one top-level Unreal Tournament folder.
+On first launch, choose **Select UT99 folder** or **Select UT99 ZIP**. The app imports the data into its private storage and starts the game.
 
----
+## Controls
 
-## ◎ Installation
+Gamepad is the primary input (Shield controller or any Android pad). Touch controls (RetroTouch) and keyboard are also supported. Default mapping: sticks move/look, triggers fire/alt-fire, shoulders change weapon, A jump, B crouch. Rebind in the in-game controls menu.
 
-1. Install the APK on your Android device.
-2. Copy your Unreal Tournament game data to your device, either:
-   - as an extracted folder, or
-   - as a ZIP file.
-3. Start **Unreal Tournament**.
-4. If no game data is found, the installer screen appears.
-5. Choose one of the following:
-   - **Select UT99 folder**
-   - **Select UT99 ZIP**
-6. Wait until the import is finished.
-7. The game starts automatically once the required data is found.
+## Building
 
-The app installs the game data into its private Android data folder.
-
----
-
-## ◇ Default controller layout
-
-The default controller mapping is designed for Android gamepads, OUYA and handheld devices such as Retroid-style controllers.
-
-| Control | Action |
-|---|---|
-| Left Stick | Move forward / backward / strafe |
-| Right Stick | Look / turn |
-| Left Trigger | Alternate Fire |
-| Right Trigger | Fire |
-| Left Shoulder | Previous Weapon |
-| Right Shoulder | Next Weapon |
-| A / right face button | Jump |
-| B / bottom face button / OUYA O | Crouch |
-| Y / left face button / OUYA U | Walk |
-| X / top face button / OUYA Y | Wave |
-| D-Pad | Menu navigation / in-game navigation depending on context |
-| Start | Pause / menu |
-| Back | Back / cancel depending on context |
-
-> [!NOTE]
-> Button names can differ between Android controllers.  
-> If movement or looking feels wrong, open the in-game controls menu and reassign the affected controls.
-
----
-
-## ▣ Game data notes
-
-Game data is not bundled with this repository.
-
-You need to provide your own legal copy of Unreal Tournament / UT99.  
-The Android installer checks for the required folders:
+Android Studio, with Android SDK, NDK 23.2.8568313 and CMake 3.22.1.
 
 ```text
-System
-Maps
-Textures
-Sounds
-Music
+./gradlew buildNormalApk
 ```
 
-If these folders are missing, the game will not start and the installer screen will ask you to select a valid folder or ZIP file.
+Output is under `app/build/outputs/`. Flavors and tasks: [BUILD-FLAVORS.md](BUILD-FLAVORS.md). Third-party sources (SDL2, ut99dc) are in `third_party/`.
 
----
+The tuning switches are CMake options. To change them, add e.g. `-DUT99_SHIELD_K1_TUNE=OFF` to `arguments` under `externalNativeBuild.cmake` in `app/build.gradle`.
 
-## ◈ Building from source
+## Credits
 
-This project is intended to be built with Android Studio.
+- Andiweli, for the Android port this fork builds on
+- The Unreal Engine 1 preservation and porting community (ut99dc, SDL2)
 
-General setup:
+## Legal
 
-1. Clone the repository.
-2. Open the project in Android Studio.
-3. Make sure the Android SDK 2022, NDK 23.1.7779620 and CMake 3.22.1 are installed.
-4. Fetch or provide required third-party dependencies such as SDL2 if they are not already present (now included for all those asking AI).
-5. Build the `app` module.
-
-Current Android build characteristics:
-
-```text
-Application ID: com.ast.ut99
-Minimum SDK:   16
-Target SDK:    28
-Compile SDK:   33
-ABI:           armeabi-v7a
-Renderer:      OpenGL ES 2.0
-```
-
----
-
-## ▣ Credits
-
-This Android port is based on Unreal Engine 1 / Unreal Tournament source code work and SDL/OpenGL ES based mobile porting efforts.
-
-Special thanks to the Unreal Engine 1 preservation and porting community.
-
----
-
-## ❤️ Support
-
-If you enjoy this project and would like to support my work, you can make a small contribution via PayPal.
-
-Your support helps me spend more time maintaining existing projects, fixing bugs, improving compatibility, and working on new features.
-
-[![Support via PayPal](https://img.shields.io/badge/Support%20via-PayPal-0070BA?logo=paypal\&logoColor=white)](https://paypal.me/andiweli)
-
-[![Join The Lair on Discord](https://img.shields.io/badge/Discord-The%20Lair-5865F2?logo=discord&logoColor=white)](https://discord.gg/AB3WVBqD5G)
-
-Thank you for your support!
-
----
-
-## ◎ Legal
-
-Unreal Tournament, Unreal Engine and related names, assets and trademarks are property of Epic Games.
-Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc.
-
-This repository does **not** include commercial game data.  
-You must own a legal copy of Unreal Tournament / UT99 to use this port.
-This material is not official and is not endorsed by Epic.
-
-All rights reserved by Epic.
-
-Do not use this project for commercial purposes.
+Unreal Tournament, Unreal Engine and related names, assets and trademarks are property of Epic Games, Inc. This repository contains no commercial game data. You must own a legal copy of the game. All rights reserved by Epic.
