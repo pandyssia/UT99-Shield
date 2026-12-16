@@ -16,4 +16,4 @@ Unofficial fan port. **No game data included:** you need your own copy of Unreal
 1. Install `UT99-Shield.apk`. It uses the same package name as upstream UT99-Android but a different signing key, so upstream must be uninstalled first. **Uninstalling removes its app data, including saves:** back them up.
 2. Start the app and choose your UT99 folder or ZIP (`System`, `Maps`, `Textures`, `Sounds`, `Music`).
 
-**Testing:** earlier builds with the render thread ran on a Shield tablet. This exact build has not been installed on one yet.
+**Testing:** this APK was checked on a Shield tablet: upgrade install over 2.3.3, a bot match, three Home/resume cycles and quitting from the menu. The data import changes, controller, sound and long play sessions were not tested on this build.
