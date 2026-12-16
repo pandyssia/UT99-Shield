@@ -8,6 +8,8 @@ Priority is a stable frame rate with many bots on the Shield Tablet (K1). Detail
 - [x] Profiling timers compiled out (`UT99_DISABLE_CLOCK`)
 - [x] Optimization guide and device data (`AGENTS.md`, `docs/k1-reference.md`, `tools/k1_lint.py`)
 
+- [x] In-game perf capture to CSV (`docs/PROFILING.md`), 32-bit only builds
+
 ## Next
 - [ ] Build and run on the Shield; confirm the build works
 - [ ] Baseline: fps with 1, 4 and 8 bots (`stat fps`, simpleperf)
@@ -19,5 +21,5 @@ Priority is a stable frame rate with many bots on the Shield Tablet (K1). Detail
 
 ## Not planned
 - Denver-based K1 devices
-- Full 64-bit parity with the 32-bit build
+- 64-bit (arm64-v8a) builds; this fork ships armeabi-v7a only
 - New gameplay features unrelated to performance

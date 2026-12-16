@@ -301,6 +301,8 @@ void URender::DrawMesh
 	DWORD			ExtraFlags
 )
 {
+	UT99_PERF_SCOPE(UP_Mesh);
+	UT99_PERF_COUNT(UC_Meshes,1);
 #if 0
 	if( !Engine->Client->CurvedSurfaces )
 		ExtraFlags |= PF_Flat;

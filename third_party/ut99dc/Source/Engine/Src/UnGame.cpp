@@ -827,6 +827,8 @@ void UGameEngine::SetProgress( const TCHAR* Str1, const TCHAR* Str2, FLOAT Secon
 UBOOL UGameEngine::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	guard(UGameEngine::Exec);
+	if( UT99PerfExec( Cmd, Ar ) )
+		return 1;
 	const TCHAR* Str=Cmd;
 	if( ParseCommand( &Str, TEXT("OPEN") ) )
 	{
@@ -2052,6 +2054,7 @@ FLOAT UGameEngine::GetMaxTickRate()
 void UGameEngine::Tick( FLOAT DeltaSeconds )
 {
 	guard(UGameEngine::Tick);
+	UT99PerfFrameBegin();
 	INT LocalTickCycles=0;
 	clock(LocalTickCycles);
 
@@ -2100,7 +2103,10 @@ void UGameEngine::Tick( FLOAT DeltaSeconds )
 			GLevel->GetLevelInfo()->bAggressiveLOD = (DeltaSeconds > 1.f/Clamp(Client->MinDesiredFrameRate - 5.f,1.f,100.f));;
 		}
 		// tick the level
-		GLevel->Tick( LEVELTICK_All, DeltaSeconds );
+		{
+			UT99_PERF_SCOPE(UP_Level);
+			GLevel->Tick( LEVELTICK_All, DeltaSeconds );
+		}
 	}
 	if( GEntry && GEntry!=GLevel )
 		GEntry->Tick( LEVELTICK_All, DeltaSeconds );
@@ -2243,7 +2249,10 @@ void UGameEngine::Tick( FLOAT DeltaSeconds )
 	if( Client )
 	{
 		clock(LocalClientCycles);
-		Client->Tick();
+		{
+			UT99_PERF_SCOPE(UP_Render);
+			Client->Tick();
+		}
 		unclock(LocalClientCycles);
 	}
 	ClientCycles=LocalClientCycles;
@@ -2252,6 +2261,16 @@ void UGameEngine::Tick( FLOAT DeltaSeconds )
 	unclock(LocalTickCycles);
 	TickCycles=LocalTickCycles;
 	GTicks++;
+	if( GUT99PerfActive )
+	{
+		INT Pawns=0, Actors=0;
+		if( GLevel )
+		{
+			Actors = GLevel->Actors.Num();
+			for( APawn* P=GLevel->GetLevelInfo()->PawnList; P; P=P->nextPawn ) Pawns++;
+		}
+		UT99PerfFrameEnd( Pawns, Actors, ( GLevel && GLevel->GetOuter() ) ? GLevel->GetOuter()->GetName() : TEXT("") );
+	}
 	unguard;
 }
 

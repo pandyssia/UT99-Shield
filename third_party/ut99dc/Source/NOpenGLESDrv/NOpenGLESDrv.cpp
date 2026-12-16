@@ -352,6 +352,8 @@ UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, I
 	}
 
 	debugf( NAME_Log, "Got OpenGL %s", glGetString( GL_VERSION ) );
+	UT99PerfSetInfo( "gl_version", (const char*)glGetString( GL_VERSION ) );
+	UT99PerfSetInfo( "gl_renderer", (const char*)glGetString( GL_RENDERER ) );
 
 	SupportsFogMaps = true;
 	SupportsDistanceFog = true;
@@ -1116,6 +1118,7 @@ void UNOpenGLESRenderDevice::SetShader( DWORD ShaderFlags )
 		}
 
 		glUseProgram( ShaderInfo->Prog );
+		UT99_PERF_COUNT( UC_ShaderSwitch, 1 );
 	}
 
 	UpdateUniforms();
@@ -1424,6 +1427,7 @@ void UNOpenGLESRenderDevice::SetTexture( INT TMU, FTextureInfo& Info, DWORD Poly
 
 	glActiveTexture( GL_TEXTURE0 + TMU );
 	glBindTexture( GL_TEXTURE_2D, Bind->Id );
+	UT99_PERF_COUNT( UC_TexBinds, 1 );
 
 	if( !OldBind || RealtimeChanged )
 	{

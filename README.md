@@ -24,6 +24,10 @@ Differences from upstream:
 
 Nothing here has been built or measured on a device yet. Performance claims in the docs are hypotheses until profiled.
 
+## Profiling
+
+In-game capture of frame, CPU and draw statistics to CSV on the device (F9, L3+R3 held, or 4 fingers held to start/stop). See [docs/PROFILING.md](docs/PROFILING.md).
+
 ## Target device
 
 - NVIDIA Shield Tablet / K1, 4x Cortex-A15, 2 GB RAM, 1920x1200, Android 7.0 (API 24)

@@ -9,7 +9,7 @@ The engine (Unreal Engine 1) is single-threaded: one Cortex-A15 core does game l
 
 | # | Cost | Where |
 |---|---|---|
-| 1 | Per-vertex CPU lighting for every visible mesh: normals, `GLightManager->Light()` and `Fog()` per vertex per light, CPU projection, optional subdivision | `Render/Src/UnMeshRn.cpp` (~480-600) |
+| 1 | Per-vertex CPU lighting for every visible mesh: normals, `GLightManager->Light()` and `Fog()` per vertex per light, CPU projection. Curved-surface subdivision is forced off (`PF_Flat`). Bot (LOD) meshes take the `DrawLodMesh` path in `UnMeshRnLOD.h`, same lighting idea | `Render/Src/UnMeshRn.cpp` (~480-600), `UnMeshRnLOD.h` |
 | 2 | One `DrawGouraudPolygon` per triangle; vertices copied float by float; flush on each texture or shader change (each bot skin) | `NOpenGLESDrv/NOpenGLESDrv.cpp` (`DrawGouraudPolygon`, `SetTexture`, `SetShader`), `NOpenGLESDrvPrivate.h` (`FlushTriangles`) |
 | 3 | Bot AI in UnrealScript, line-of-sight checks between pawns (about bots squared), breadth-first pathfinding | `Core/Src/UnCorSc.cpp`, `Engine/Src/UnScript.cpp`, `UnPawn.cpp` (`LineOfSightTo`, `ShowSelf`), `UnRoute.cpp` |
 | 4 | `clock()` timers calling `SDL_GetPerformanceCounter` in per-actor and per-triangle code (`STATS=1`); `guard` try/catch wrappers limit inlining | `Core/Inc/UnFile.h`, `UnBuild.h`, `UnUnix.cpp` |
@@ -25,10 +25,12 @@ The adaptive actor-light LOD in `UnRender.cpp` (~538-565) appears to be inside a
 
 ## Measure first
 
+Use the in-game capture ([PROFILING.md](PROFILING.md)); it records the frame breakdown below to CSV.
+
 1. In game: `stat fps`, `stat render`, `stat game` with 1, 4 and 8 bots on the same map and spot. (Timing stats read 0 while `UT99_DISABLE_CLOCK` is ON; use a build with it OFF to profile.)
 2. `simpleperf` on the game process; record the top functions.
 3. Toggle one ini option at a time: `HighDetailActors`, `VolumetricLighting`, `Coronas`, `NoDynamicLights`.
-4. Confirm which ABI is loaded (armeabi-v7a or arm64-v8a).
+4. Builds are 32-bit only (armeabi-v7a).
 5. Run `tools/k1_lint.py` on every change.
 
 ## Candidate changes (in order)

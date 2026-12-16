@@ -692,6 +692,8 @@ end when we find a pathnode marked as an end point (bEndpoint == 1)
 int APawn::breadthPathFrom(AActor *start, AActor *&bestPath, int bSinglePath, int moveFlags)
 {
 	guard(APawn::breadthPathFrom);
+	UT99_PERF_SCOPE(UP_Path);
+	UT99_PERF_COUNT(UC_PathCalls,1);
 	//FIXME - perhaps track and bound number of edges to search or max depth?
 	ANavigationPoint* currentnode = (ANavigationPoint *)start;
 	ANavigationPoint* nextnode;
@@ -883,6 +885,8 @@ keep track of best weight and the nextpath associated with it
 FLOAT APawn::breadthPathToInventory(AActor *start, AActor *&bestPath, int moveFlags, FLOAT bestInventoryWeight, INT bPredictRespawns)
 {
 	guard(APawn::breadthPathToInventory);
+	UT99_PERF_SCOPE(UP_Path);
+	UT99_PERF_COUNT(UC_PathCalls,1);
 
 	ANavigationPoint* currentnode = (ANavigationPoint *)start;
 	ANavigationPoint* nextnode;

@@ -1598,6 +1598,7 @@ void AActor::ProcessState( FLOAT DeltaSeconds )
 	&&	!IsPendingKill() )
 	{
 		UState* OldStateNode = GetStateFrame()->StateNode;
+		UT99_PERF_SCOPE(UP_Script);
 		guard(AActor::ProcessState);
 		if( ++GScriptEntryTag==1 )
 			clock(GScriptCycles);

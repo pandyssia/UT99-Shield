@@ -1,0 +1,56 @@
+# In-game performance capture
+
+Instrumentation added in `Core/Src/UT99Perf.cpp` (`UT99Perf.h`). Inactive cost: one flag test per probe. Not yet compiled or run on a device.
+
+## Capture
+
+| Action | How |
+|---|---|
+| Start / stop | console `PERF START` / `PERF STOP`, key **F9**, controller **L3+R3 held 1 s**, or **4 fingers held 1 s** on the touchscreen |
+| Mark an event | `PERF MARK <text>`, key **F10**, or a quick **L3+R3 tap** while recording |
+| Save a snapshot | `PERF SAVE` (stop always saves) |
+| Status | `PERF` |
+
+A red line at the top of the screen shows `PERF REC`, elapsed time, frame count and save messages.
+
+## Files
+
+Written to the app's external files folder under `perf/`. Each capture makes two files:
+
+- `perf_YYYYMMDD_HHMMSS.csv`: one row per frame (flushed every 5 s, so a crash loses little)
+- `perf_YYYYMMDD_HHMMSS.txt`: summary
+
+```text
+adb pull /sdcard/Android/data/com.ast.ut99/files/perf
+```
+
+The folder also shows over USB (MTP) under `Android/data/com.ast.ut99/files/perf`. Logcat tag `UT99Perf` echoes start/stop/mark messages.
+
+## CSV columns
+
+| Column | Meaning |
+|---|---|
+| `t`, `frame_ms` | seconds since start; wall time since the previous frame (includes tick-rate sleep) |
+| `level_ms` | level tick: actor ticks, script state code, physics, AI |
+| `render_ms` | `Client->Tick()`: world draw plus driver |
+| `mesh_ms` | time inside `DrawMesh` (actor meshes, including CPU lighting); part of `render_ms` |
+| `script_ms` | UnrealScript time (events and state code), inclusive of sight and path time; part of `level_ms` mostly |
+| `sight_ms`, `path_ms` | `LineOfSightTo`, `breadthPath*` |
+| `meshes`, `tris` | meshes drawn; triangles submitted to the GL driver (all geometry) |
+| `draws`, `texbinds`, `shaders` | `glDrawElements` calls, texture binds, program switches |
+| `script_events`, `sight_calls`, `path_calls` | call counts |
+| `pawns`, `actors`, `map`, `note` | pawn list length, level actor count, map, marks |
+
+## Summary file
+
+Duration and average fps; frame time avg/p50/p95/p99/max; share of frames over 33.3 and 50 ms; per-timer avg/p95/max; per-frame counter averages; device GL strings; and **frame time by meshes drawn** (0, 1-2, 3-4, 5-8, 9+). That last table shows directly whether frame time rises with visible NPCs.
+
+## Test procedure
+
+Same map, same spot, same bot skill, 60 s each. Record with 0, 2, 4 and 8 bots, using marks to label phases (`PERF MARK bots=4 combat`). Compare the summaries. Build with `UT99_DISABLE_CLOCK` as you like; the perf capture does not depend on it.
+
+## Reading results
+
+- `level_ms` high, `render_ms` low: AI, script, sight, physics. Look at `script_ms`, `sight_ms`, `path_ms`.
+- `render_ms` high: compare `mesh_ms`, `draws`, `texbinds`, `shaders`. `render_ms` minus `mesh_ms` is world geometry and GPU wait.
+- `frame_ms` above `level_ms + render_ms`: the tick-rate sleep, input and SDL swap/vsync wait.

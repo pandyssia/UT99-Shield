@@ -370,6 +370,7 @@ extern "C" DLL_EXPORT char THIS_PACKAGE[];
 #include "UnCId.h"          // Cache ID's.
 #include "UnBits.h"         // Bitstream archiver.
 #include "UnMath.h"         // Vector math functions.
+#include "UT99Perf.h"       // UT99-Shield perf capture.
 
 /*-----------------------------------------------------------------------------
 	Functions.

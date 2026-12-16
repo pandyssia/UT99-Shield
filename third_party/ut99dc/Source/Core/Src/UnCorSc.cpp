@@ -3767,6 +3767,9 @@ void UObject::ProcessEvent( UFunction* Function, void* Parms, void* UnusedResult
 		return;
 	checkSlow(Function->ParmsSize==0 || Parms!=NULL);
 
+	UT99_PERF_SCOPE(UP_Script);
+	UT99_PERF_COUNT(UC_ScriptEvents,1);
+
 	// Start timer.
 	if( ++GScriptEntryTag == 1 )
 		clock(GScriptCycles);
