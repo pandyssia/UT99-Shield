@@ -9,3 +9,4 @@ app/build/
 .externalNativeBuild/
 third_party/SDL2/
 third_party/*.zip
+platform-tools/
