@@ -4291,7 +4291,6 @@ void UNSDLViewport::Unlock( UBOOL Blit )
 
 			if( !GUT99SwapHook || !GUT99SwapHook( hWnd ) )
 			{
-				UT99_PERF_SCOPE(UP_Swap);
 				SDL_GL_SwapWindow( hWnd );
 			}
 		}

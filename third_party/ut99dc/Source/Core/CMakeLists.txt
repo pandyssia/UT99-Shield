@@ -11,7 +11,7 @@ set(SRC_FILES
   "Src/UnCoreNet.cpp"
   "Src/UnClass.cpp"
   "Src/UnCache.cpp"
-  "Src/UT99Perf.cpp"
+  "Src/UT99Hooks.cpp"
   "Src/UnBits.cpp"
   "Src/UnAnsi.cpp"
   "Src/Core.cpp"

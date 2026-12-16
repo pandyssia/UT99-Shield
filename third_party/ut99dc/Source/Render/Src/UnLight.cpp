@@ -577,7 +577,6 @@ FPlane FLightManager::Light( FTransSample& Vert, DWORD PolyFlags )
 #define UT99_LIGHT_NEON 1
 #endif
 #ifdef PLATFORM_ANDROID
-#include <android/log.h>
 #include <sys/system_properties.h>
 #endif
 
@@ -613,8 +612,6 @@ void FLightManager::LightBatch( FTransSample** V, INT Count, DWORD PolyFlags )
 	INT i = 0;
 #ifdef UT99_LIGHT_NEON
 	static INT Enabled = -1;
-	static INT Checked = 0;
-	static FLOAT MaxErr = 0.f;
 	if( Enabled < 0 )
 	{
 		Enabled = 1;
@@ -622,9 +619,7 @@ void FLightManager::LightBatch( FTransSample** V, INT Count, DWORD PolyFlags )
 		char Prop[PROP_VALUE_MAX] = {0};
 		if( __system_property_get( "debug.ut99.noneon", Prop ) > 0 && Prop[0] == '1' )
 			Enabled = 0;
-		__android_log_print( ANDROID_LOG_INFO, "UT99Perf", "NEON vertex lighting %s", Enabled ? "ON" : "OFF (debug.ut99.noneon)" );
 #endif
-		UT99PerfSetInfo( "neon_light", Enabled ? "on" : "off" );
 	}
 	if( Enabled && !( PolyFlags & PF_Unlit ) && !( ( PolyFlags & PF_Selected ) && GIsEditor ) )
 	{
@@ -690,24 +685,6 @@ void FLightManager::LightBatch( FTransSample** V, INT Count, DWORD PolyFlags )
 			for( INT k=0; k<4; k++ )
 			{
 				V[i+k]->Light.X = R[k]; V[i+k]->Light.Y = Gc[k]; V[i+k]->Light.Z = B[k]; V[i+k]->Light.W = 0.f;
-			}
-			// Validate against the scalar path for the first batches.
-			if( Checked < 400 )
-			{
-				for( INT k=0; k<4; k++ )
-				{
-					FPlane S = Light( *V[i+k], PolyFlags );
-					FLOAT E = Max( Max( Abs( S.X - R[k] ), Abs( S.Y - Gc[k] ) ), Abs( S.Z - B[k] ) );
-					if( E > MaxErr ) MaxErr = E;
-				}
-				if( ++Checked == 400 )
-				{
-					char Buf[32]; snprintf( Buf, sizeof(Buf), "%.5f", MaxErr );
-					UT99PerfSetInfo( "neon_light_max_err", Buf );
-#ifdef PLATFORM_ANDROID
-					__android_log_print( ANDROID_LOG_INFO, "UT99Perf", "NEON light max abs error vs scalar over 1600 vertices: %.5f", MaxErr );
-#endif
-				}
 			}
 		}
 	}

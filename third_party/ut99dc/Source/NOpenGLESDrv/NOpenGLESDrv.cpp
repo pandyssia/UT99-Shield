@@ -5,7 +5,6 @@
 #include "glm/ext/matrix_clip_space.hpp"
 #include "SDL.h"
 
-#include <atomic>
 #include <new>
 #include "NOpenGLESDrvPrivate.h"
 #ifdef PLATFORM_ANDROID
@@ -350,69 +349,6 @@ UNOpenGLESRenderDevice::UNOpenGLESRenderDevice()
 	CurrentBrightness = -1.f;
 }
 
-// ---- GPU frame timer (GL_EXT_disjoint_timer_query). Result arrives 1-3 frames late and is added to the then-current frame.
-static PFNGLGENQUERIESEXTPROC          pGenQueries;
-static PFNGLBEGINQUERYEXTPROC          pBeginQuery;
-static PFNGLENDQUERYEXTPROC            pEndQuery;
-static PFNGLGETQUERYOBJECTUIVEXTPROC   pGetQueryuiv;
-static PFNGLGETQUERYOBJECTUI64VEXTPROC pGetQueryui64v;
-static std::atomic<int> GpuUs( 0 );
-static GLuint GpuQ[4];
-static BYTE   GpuQPending[4];
-static INT    GpuQNext = 0, GpuQCur = 0;
-static UBOOL  GpuQSupported = 0, GpuQActive = 0;
-
-static void GpuTimerInit()
-{
-	const char* Ext = (const char*)glGetString( GL_EXTENSIONS );
-	if( !Ext || !strstr( Ext, "GL_EXT_disjoint_timer_query" ) ) return;
-	pGenQueries    = (PFNGLGENQUERIESEXTPROC)SDL_GL_GetProcAddress( "glGenQueriesEXT" );
-	pBeginQuery    = (PFNGLBEGINQUERYEXTPROC)SDL_GL_GetProcAddress( "glBeginQueryEXT" );
-	pEndQuery      = (PFNGLENDQUERYEXTPROC)SDL_GL_GetProcAddress( "glEndQueryEXT" );
-	pGetQueryuiv   = (PFNGLGETQUERYOBJECTUIVEXTPROC)SDL_GL_GetProcAddress( "glGetQueryObjectuivEXT" );
-	pGetQueryui64v = (PFNGLGETQUERYOBJECTUI64VEXTPROC)SDL_GL_GetProcAddress( "glGetQueryObjectui64vEXT" );
-	if( !pGenQueries || !pBeginQuery || !pEndQuery || !pGetQueryuiv || !pGetQueryui64v ) return;
-	pGenQueries( 4, GpuQ );
-	GpuQSupported = 1;
-}
-
-static void GpuTimerPoll()
-{
-	for( INT i=0; i<4; i++ )
-	{
-		if( !GpuQPending[i] ) continue;
-		GLuint Avail = 0;
-		pGetQueryuiv( GpuQ[i], GL_QUERY_RESULT_AVAILABLE_EXT, &Avail );
-		if( !Avail ) continue;
-		GLint Disjoint = 0;
-		glGetIntegerv( GL_GPU_DISJOINT_EXT, &Disjoint );
-		GLuint64EXT Ns = 0;
-		pGetQueryui64v( GpuQ[i], GL_QUERY_RESULT_EXT, &Ns );
-		if( !Disjoint ) GpuUs += (int)( Ns / 1000 );
-		GpuQPending[i] = 0;
-	}
-}
-
-static void GpuTimerBegin()
-{
-	if( !GpuQSupported || GpuQActive || !GUT99PerfActive ) return;
-	GpuTimerPoll();
-	if( GpuQPending[GpuQNext] ) return;   // all slots in flight: skip this frame
-	GpuQCur = GpuQNext;
-	pBeginQuery( GL_TIME_ELAPSED_EXT, GpuQ[GpuQCur] );
-	GpuQActive = 1;
-}
-
-static void GpuTimerEnd()
-{
-	if( !GpuQActive ) return;
-	pEndQuery( GL_TIME_ELAPSED_EXT );
-	GpuQPending[GpuQCur] = 1;
-	GpuQNext = ( GpuQNext + 1 ) & 3;
-	GpuQActive = 0;
-}
-
-
 UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, INT NewColorBytes, UBOOL Fullscreen )
 {
 	guard(UNOpenGLESRenderDevice::Init)
@@ -426,10 +362,6 @@ UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, I
 	}
 
 	debugf( NAME_Log, "Got OpenGL %s", glGetString( GL_VERSION ) );
-	UT99PerfSetInfo( "gl_version", (const char*)glGetString( GL_VERSION ) );
-	UT99PerfSetInfo( "gl_renderer", (const char*)glGetString( GL_RENDERER ) );
-	GpuTimerInit();
-	UT99PerfSetInfo( "gpu_timer", GpuQSupported ? "on" : "off" );
 
 	SupportsFogMaps = true;
 	SupportsDistanceFog = true;
@@ -471,8 +403,6 @@ UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, I
 		glBindBuffer( GL_ELEMENT_ARRAY_BUFFER, RingIBO );
 		glBufferData( GL_ELEMENT_ARRAY_BUFFER, RingIdxSize, NULL, GL_STREAM_DRAW );
 	}
-	UT99PerfSetInfo( "vertex_ring", UseRing ? "on" : "off" );
-	debugf( NAME_Log, "NOpenGLESDrv: vertex ring buffer %s", UseRing ? "ON" : "OFF" );
 	UT99GLInit( UseRing );
 
 	WidescreenFOV = UT99AndroidReadWidescreenFOVConfigV159( WidescreenFOV );
@@ -659,8 +589,6 @@ void UNOpenGLESRenderDevice::Lock( FPlane FlashScale, FPlane FlashFog, FPlane Sc
     guard(UNOpenGLESRenderDevice::Lock);
 	ConfigPending = true;
 	UT99GLFrameBegin();
-	UT99PerfAddTime( UP_GPU, GpuUs.exchange( 0 ) * 1e-6 );
-	UT99GLCmd( []{ GpuTimerBegin(); } );
 #ifdef PLATFORM_ANDROID
     UT99AndroidForceDrawableViewportV28( Viewport, "Lock", Viewport ? Viewport->SizeX : 0, Viewport ? Viewport->SizeY : 0 );
 #endif
@@ -715,7 +643,6 @@ void UNOpenGLESRenderDevice::Unlock( UBOOL Blit )
 
 	FlushTriangles();
 
-	UT99GLCmd( []{ GpuTimerEnd(); } );
 	glFlush();
 
 	unguard;
@@ -1194,7 +1121,6 @@ void UNOpenGLESRenderDevice::SetShader( DWORD ShaderFlags )
 	if( !ShaderInfo || ShaderInfo->Flags != ShaderFlags )
 	{
 		FlushTriangles();
-		UT99_PERF_SCOPE(UP_ShaderSw);
 
 		ShaderInfo = ShaderMap.Find( ShaderFlags );
 		if( !ShaderInfo )
@@ -1221,7 +1147,6 @@ void UNOpenGLESRenderDevice::SetShader( DWORD ShaderFlags )
 		}
 
 		glUseProgram( ShaderInfo->Prog );
-		UT99_PERF_COUNT( UC_ShaderSwitch, 1 );
 	}
 
 	UpdateUniforms();
@@ -1561,7 +1486,6 @@ void UNOpenGLESRenderDevice::SetTexture( INT TMU, FTextureInfo& Info, DWORD Poly
 		return;
 
 	FlushTriangles();
-	UT99_PERF_SCOPE(UP_Bind);
 
 	// Make current.
 	Tex.CurrentCacheID = NewCacheID;
@@ -1579,7 +1503,6 @@ void UNOpenGLESRenderDevice::SetTexture( INT TMU, FTextureInfo& Info, DWORD Poly
 
 	glActiveTexture( GL_TEXTURE0 + TMU );
 	glBindTexture( GL_TEXTURE_2D, Bind->Id );
-	UT99_PERF_COUNT( UC_TexBinds, 1 );
 
 	if( !OldBind || RealtimeChanged )
 	{
@@ -1596,8 +1519,6 @@ void UNOpenGLESRenderDevice::SetTexture( INT TMU, FTextureInfo& Info, DWORD Poly
 void UNOpenGLESRenderDevice::UploadTexture( FTextureInfo& Info, UBOOL Masked, UBOOL NewTexture )
 {
 	guard(UNOpenGLESRenderDevice::UploadTexture);
-	UT99_PERF_SCOPE(UP_Upload);
-	UT99_PERF_COUNT(UC_Uploads,1);
 
 	if( !Info.Mips[0] )
 	{

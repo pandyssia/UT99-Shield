@@ -24,9 +24,9 @@ Differences from upstream:
 
 Nothing here has been built or measured on a device yet. Performance claims in the docs are hypotheses until profiled.
 
-## Profiling
+## Render thread
 
-In-game capture of frame, CPU and draw statistics to CSV on the device (F9, L3+R3 held, or 4 fingers held to start/stop). See [docs/PROFILING.md](docs/PROFILING.md).
+OpenGL calls run on a second thread, at most one frame behind. To turn it off, run `adb shell setprop debug.ut99.renderthread 0` and restart the game (`2` is the default; `debug.ut99.noring=1` also disables it).
 
 ## Target device
 

@@ -197,14 +197,11 @@ private:
 			check( IdxDataPtr <= IdxDataEnd );
 			check( VtxDataPtr <= VtxDataEnd );
 			{
-				UT99_PERF_SCOPE(UP_GLDraw);
 				if( UseRing )
 					FlushRing();
 				else
 					glDrawElements( GL_TRIANGLES, IdxDataPtr - IdxData, GL_UNSIGNED_SHORT, IdxData );
 			}
-			UT99_PERF_COUNT( UC_DrawCalls, 1 );
-			UT99_PERF_COUNT( UC_Tris, ( IdxDataPtr - IdxData ) / 3 );
 			IdxCount = 0;
 		}
 		VtxDataPtr = VtxData;

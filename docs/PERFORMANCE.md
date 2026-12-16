@@ -23,22 +23,20 @@ The adaptive actor-light LOD in `UnRender.cpp` (~538-565) appears to be inside a
 - K1 compiler flags (`UT99_SHIELD_K1_TUNE`).
 - Profiling timers compiled out (`UT99_DISABLE_CLOCK`).
 
-## Measure first
+## Measured results
 
-Use the in-game capture ([PROFILING.md](PROFILING.md)); it records the frame breakdown below to CSV.
+`DM-Liandri` bot matches on the Shield Tablet K1, captured with a temporary in-game profiler (since removed; it is in git history up to commit `dd2f8aa`). Different matches, so treat small differences with caution.
 
-1. In game: `stat fps`, `stat render`, `stat game` with 1, 4 and 8 bots on the same map and spot. (Timing stats read 0 while `UT99_DISABLE_CLOCK` is ON; use a build with it OFF to profile.)
-2. `simpleperf` on the game process; record the top functions.
-3. Toggle one ini option at a time: `HighDetailActors`, `VolumetricLighting`, `Coronas`, `NoDynamicLights`.
-4. Builds are 32-bit only (armeabi-v7a).
-5. Run `tools/k1_lint.py` on every change.
+| Build | Average frame | 95th percentile | Frames over 20 ms |
+|---|---|---|---|
+| Before | 19.0 ms | 25.4 ms | 32% |
+| Ring buffer and per-frame config read | 17.3 ms | 21.6 ms | 10% |
+| Render thread | 16.9 ms | 19.2 ms | 3.9% |
 
-## Candidate changes (in order)
+Open: frames over 33 ms rose from 0.27% to 0.83% with the render thread. Cause unknown.
+
+## Candidate changes (not planned)
 
 1. Cap actor lights per mesh and use stronger mesh LOD.
-2. Batch mesh triangles across textures (texture atlas or fewer flushes); evaluate `UseVAO=True`.
-3. Throttle bot sight checks and path searches.
-4. Move mesh vertex lighting to NEON, or to a shader.
-5. Defaults for Shield: decide on `VolumetricLighting` and `Coronas` from measured gain.
-
-Accept a change only if the 8-bot frame time improves on the device, and record the numbers here with the test conditions.
+2. Throttle bot sight checks and path searches.
+3. Find the cause of the rare frames over 33 ms with the render thread on.

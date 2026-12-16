@@ -12,11 +12,7 @@
 #include "Core.h"
 #include "UT99GLThread.h"
 #ifdef PLATFORM_ANDROID
-#include <android/log.h>
 #include <sys/system_properties.h>
-#define RTLOG(...) __android_log_print( ANDROID_LOG_INFO, "UT99Perf", __VA_ARGS__ )
-#else
-#define RTLOG(...) do{}while(0)
 #endif
 
 int GUT99GLRecording = 0;
@@ -45,16 +41,11 @@ namespace
 	pthread_t GameThread, RenderThread;
 	SDL_Window* Window = NULL;
 	SDL_GLContext Context = NULL;
-	std::atomic<int> ExecUs( 0 ), SwapUs( 0 );
-	int SwapThisBatchUs = 0;
 
 	void ExecuteSlot( FSlot& S )
 	{
-		const double T0 = UT99PerfNow();
-		SwapThisBatchUs = 0;
 		for( size_t i = 0; i < S.Cmds.size(); ++i )
 			S.Cmds[i].Fn( S.Cmds[i].Arg );
-		ExecUs += (int)( ( UT99PerfNow() - T0 ) * 1e6 ) - SwapThisBatchUs;
 		S.Cmds.clear();
 		for( size_t i = 0; i < S.Big.size(); ++i )
 			free( S.Big[i] );
@@ -120,18 +111,8 @@ namespace
 		if( !GUT99GLRecording )
 			return false;                       // game thread owns the context: swap directly
 		SDL_Window* W = (SDL_Window*)Win;
-		UT99GLCmd( [W]{
-			const double T0 = UT99PerfNow();
-			SDL_GL_SwapWindow( W );
-			const int Us = (int)( ( UT99PerfNow() - T0 ) * 1e6 );
-			SwapUs += Us; SwapThisBatchUs += Us;
-			static int Errors = 0;
-			const GLenum Err = ::glGetError();
-			if( Err != GL_NO_ERROR && Errors < 20 ) { ++Errors; RTLOG( "render thread: GL error 0x%x", Err ); }
-		} );
-		const double T0 = UT99PerfNow();
+		UT99GLCmd( [W]{ SDL_GL_SwapWindow( W ); } );
 		Submit();
-		UT99PerfAddTime( UP_RTWait, UT99PerfNow() - T0 );
 		return true;
 	}
 
@@ -144,14 +125,12 @@ namespace
 		if( E->type == SDL_APP_WILLENTERBACKGROUND )
 		{
 			Background = true;
-			RTLOG( "render thread: entering background (game thread=%d, owned by renderer=%d)", OnGameThread, RenderOwns );
 			if( OnGameThread ) UT99GLAcquire();  // SDL saves the calling thread's context just after this
 		}
 		else if( E->type == SDL_APP_DIDENTERFOREGROUND )
 		{
 			Background = false;
 			Rebind = true;
-			RTLOG( "render thread: back in foreground" );
 		}
 		else if( E->type == SDL_WINDOWEVENT && E->window.event == SDL_WINDOWEVENT_SIZE_CHANGED )
 			Rebind = true;                       // may arrive on the Java UI thread: handled at next Lock
@@ -202,20 +181,23 @@ void UT99GLAcquire()
 	if( Mode == 0 || !pthread_equal( pthread_self(), GameThread ) ) return;
 	if( Mode == 1 ) { Drain(); GUT99GLRecording = 0; return; }
 	if( !RenderOwns ) return;
+	if( !SDL_WasInit( SDL_INIT_VIDEO ) )   // shutting down: the context is already gone
+	{
+		GUT99GLRecording = 0;
+		RenderOwns = false;
+		return;
+	}
 	SDL_Window* W = Window;
 	UT99GLCmd( [W]{ SDL_GL_MakeCurrent( W, NULL ); } );
 	Drain();
 	GUT99GLRecording = 0;
 	RenderOwns = false;
-	if( SDL_GL_MakeCurrent( Window, Context ) != 0 )
-		RTLOG( "render thread: acquire failed: %s", SDL_GetError() );
+	SDL_GL_MakeCurrent( Window, Context );
 }
 
 void UT99GLFrameBegin()
 {
 	if( Mode == 0 ) return;
-	UT99PerfAddTime( UP_Exec, ExecUs.exchange( 0 ) * 1e-6 );
-	if( Mode == 2 ) UT99PerfAddTime( UP_Swap, SwapUs.exchange( 0 ) * 1e-6 );
 	if( Rebind.exchange( false ) ) UT99GLAcquire();
 	if( Background ) return;
 	if( Mode == 1 ) { GUT99GLRecording = 1; return; }
@@ -228,7 +210,7 @@ void UT99GLFrameBegin()
 	GUT99GLRecording = 1;
 	SDL_Window* W = Window;
 	SDL_GLContext C = Context;
-	UT99GLCmd( [W,C]{ if( SDL_GL_MakeCurrent( W, C ) != 0 ) RTLOG( "render thread: MakeCurrent failed: %s", SDL_GetError() ); } );
+	UT99GLCmd( [W,C]{ SDL_GL_MakeCurrent( W, C ); } );
 }
 
 void UT99GLInit( int Allow )
@@ -254,6 +236,4 @@ void UT99GLInit( int Allow )
 		GUT99GLAcquireHook = UT99GLAcquire;
 		GUT99GLOwnedHook = OwnsHook;
 	}
-	RTLOG( "render thread mode %d", Mode );
-	UT99PerfSetInfo( "render_thread", Mode == 2 ? "2" : Mode == 1 ? "1" : "0" );
 }

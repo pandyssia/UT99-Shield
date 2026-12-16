@@ -1424,8 +1424,6 @@ int APawn::rotateToward(const FVector &FocalPoint)
 DWORD APawn::LineOfSightTo(AActor *Other, int bShowSelf)
 {
 	guard(APawn::LineOfSightTo);
-	UT99_PERF_SCOPE(UP_Sight);
-	UT99_PERF_COUNT(UC_SightCalls,1);
 	if (!Other)
 		return 0;
 

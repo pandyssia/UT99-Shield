@@ -580,18 +580,6 @@ void URender::PostRender( FSceneNode* Frame )
 	// Restore default precision.
 	appEnableFastMath(0);
 
-	// UT99-Shield perf capture indicator.
-	{
-		char PerfText[256];
-		if( UT99PerfOverlay( PerfText, sizeof(PerfText) ) )
-		{
-			Frame->Viewport->Canvas->Color = FColor(255,80,80);
-			Frame->Viewport->Canvas->CurX = 0;
-			Frame->Viewport->Canvas->CurY = 2;
-			Frame->Viewport->Canvas->WrappedPrintf( Frame->Viewport->Canvas->SmallFont, 1, TEXT("%s"), PerfText );
-		}
-	}
-
 	// Draw whatever stats were requested.
 	if( Frame->Viewport->Actor->RendMap==REN_Polys || Frame->Viewport->Actor->RendMap==REN_PolyCuts || Frame->Viewport->Actor->RendMap==REN_DynLight || Frame->Viewport->Actor->RendMap==REN_PlainTex )
 		DrawStats( Frame );

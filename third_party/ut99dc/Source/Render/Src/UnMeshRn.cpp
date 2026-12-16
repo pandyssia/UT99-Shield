@@ -301,8 +301,6 @@ void URender::DrawMesh
 	DWORD			ExtraFlags
 )
 {
-	UT99_PERF_SCOPE(UP_Mesh);
-	UT99_PERF_COUNT(UC_Meshes,1);
 #if 0
 	if( !Engine->Client->CurvedSurfaces )
 		ExtraFlags |= PF_Flat;
@@ -568,13 +566,12 @@ void URender::DrawMesh
 
 		// Build list of all incident lights on the mesh.
 		STAT(clock(GStat.MeshLightSetupTime));
-		{ UT99_PERF_SCOPE(UP_Setup); ExtraFlags |= GLightManager->SetupForActor( Frame, Owner, LeafLights, Volumetrics ); }
+		ExtraFlags |= GLightManager->SetupForActor( Frame, Owner, LeafLights, Volumetrics );
 		STAT(unclock(GStat.MeshLightSetupTime));
 
 		// Perform all vertex lighting. UT99-Shield: batched (NEON) lighting.
 		guardSlow(Light);
 		{
-			UT99_PERF_SCOPE(UP_Light);
 			FTransSample** ToLight = New<FTransSample*>( GMem, Max( Mesh->FrameVerts, 1 ) );
 			INT NumToLight = 0;
 			for( INT i=0; i<VisibleTriangles; i++ )
