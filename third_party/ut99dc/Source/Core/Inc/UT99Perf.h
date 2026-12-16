@@ -8,8 +8,9 @@
 #define UT99PERF_H
 
 // Timers (seconds per frame, summed). Script is inclusive of Sight/Path.
+// Setup = actor light setup; CPU = game-thread CPU time inside Tick (Tick - CPU = blocked); GPU = GL timer query, lagged 1-3 frames.
 // Tick = whole UGameEngine::Tick; Swap = SDL_GL_SwapWindow (vsync wait); Upload = GL texture upload.
-enum { UP_Level, UP_Render, UP_Mesh, UP_Script, UP_Sight, UP_Path, UP_Tick, UP_Swap, UP_Upload, UP_Light, UP_Frame, UP_Faces, UP_TexLock, UP_Submit, UP_GLDraw, UP_Bind, UP_ShaderSw, UP_Poly, UP_TimerCount };
+enum { UP_Level, UP_Render, UP_Mesh, UP_Script, UP_Sight, UP_Path, UP_Tick, UP_Swap, UP_Upload, UP_Light, UP_Frame, UP_Faces, UP_TexLock, UP_Submit, UP_GLDraw, UP_Bind, UP_ShaderSw, UP_Setup, UP_CPU, UP_GPU, UP_TimerCount };
 // Counters (per frame, summed).
 enum { UC_Meshes, UC_Tris, UC_DrawCalls, UC_TexBinds, UC_ShaderSwitch,
        UC_ScriptEvents, UC_SightCalls, UC_PathCalls, UC_Uploads, UC_CounterCount };

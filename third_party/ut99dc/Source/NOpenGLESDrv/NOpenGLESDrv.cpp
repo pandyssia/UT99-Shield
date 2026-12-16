@@ -6,6 +6,9 @@
 #include "SDL.h"
 
 #include "NOpenGLESDrvPrivate.h"
+#ifdef PLATFORM_ANDROID
+#include <sys/system_properties.h>
+#endif
 
 #ifdef PLATFORM_ANDROID
 #include <android/log.h>
@@ -334,10 +337,78 @@ UNOpenGLESRenderDevice::UNOpenGLESRenderDevice()
 	Overbright = true;
 	NoFiltering = false;
 	UseVAO = false;
+	UseRing = false;
+	ConfigPending = true;
+	CacheInFov = CacheInFX = CacheInProjZ = -12345.f;
+	CacheOutFov = CacheOutRProjZ = 0.f;
+	RingVBO = RingIBO = 0;
+	RingVtxSize = RingVtxOff = RingIdxSize = RingIdxOff = 0;
 	UseBGRA = true;
 	WidescreenFOV = false;
 	CurrentBrightness = -1.f;
 }
+
+// ---- GPU frame timer (GL_EXT_disjoint_timer_query). Result arrives 1-3 frames late and is added to the then-current frame.
+static PFNGLGENQUERIESEXTPROC          pGenQueries;
+static PFNGLBEGINQUERYEXTPROC          pBeginQuery;
+static PFNGLENDQUERYEXTPROC            pEndQuery;
+static PFNGLGETQUERYOBJECTUIVEXTPROC   pGetQueryuiv;
+static PFNGLGETQUERYOBJECTUI64VEXTPROC pGetQueryui64v;
+static GLuint GpuQ[4];
+static BYTE   GpuQPending[4];
+static INT    GpuQNext = 0, GpuQCur = 0;
+static UBOOL  GpuQSupported = 0, GpuQActive = 0;
+
+static void GpuTimerInit()
+{
+	const char* Ext = (const char*)glGetString( GL_EXTENSIONS );
+	if( !Ext || !strstr( Ext, "GL_EXT_disjoint_timer_query" ) ) return;
+	pGenQueries    = (PFNGLGENQUERIESEXTPROC)SDL_GL_GetProcAddress( "glGenQueriesEXT" );
+	pBeginQuery    = (PFNGLBEGINQUERYEXTPROC)SDL_GL_GetProcAddress( "glBeginQueryEXT" );
+	pEndQuery      = (PFNGLENDQUERYEXTPROC)SDL_GL_GetProcAddress( "glEndQueryEXT" );
+	pGetQueryuiv   = (PFNGLGETQUERYOBJECTUIVEXTPROC)SDL_GL_GetProcAddress( "glGetQueryObjectuivEXT" );
+	pGetQueryui64v = (PFNGLGETQUERYOBJECTUI64VEXTPROC)SDL_GL_GetProcAddress( "glGetQueryObjectui64vEXT" );
+	if( !pGenQueries || !pBeginQuery || !pEndQuery || !pGetQueryuiv || !pGetQueryui64v ) return;
+	pGenQueries( 4, GpuQ );
+	GpuQSupported = 1;
+}
+
+static void GpuTimerPoll()
+{
+	for( INT i=0; i<4; i++ )
+	{
+		if( !GpuQPending[i] ) continue;
+		GLuint Avail = 0;
+		pGetQueryuiv( GpuQ[i], GL_QUERY_RESULT_AVAILABLE_EXT, &Avail );
+		if( !Avail ) continue;
+		GLint Disjoint = 0;
+		glGetIntegerv( GL_GPU_DISJOINT_EXT, &Disjoint );
+		GLuint64EXT Ns = 0;
+		pGetQueryui64v( GpuQ[i], GL_QUERY_RESULT_EXT, &Ns );
+		if( !Disjoint ) UT99PerfAddTime( UP_GPU, (DOUBLE)Ns * 1e-9 );
+		GpuQPending[i] = 0;
+	}
+}
+
+static void GpuTimerBegin()
+{
+	if( !GpuQSupported || GpuQActive || !GUT99PerfActive ) return;
+	GpuTimerPoll();
+	if( GpuQPending[GpuQNext] ) return;   // all slots in flight: skip this frame
+	GpuQCur = GpuQNext;
+	pBeginQuery( GL_TIME_ELAPSED_EXT, GpuQ[GpuQCur] );
+	GpuQActive = 1;
+}
+
+static void GpuTimerEnd()
+{
+	if( !GpuQActive ) return;
+	pEndQuery( GL_TIME_ELAPSED_EXT );
+	GpuQPending[GpuQCur] = 1;
+	GpuQNext = ( GpuQNext + 1 ) & 3;
+	GpuQActive = 0;
+}
+
 
 UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, INT NewColorBytes, UBOOL Fullscreen )
 {
@@ -354,6 +425,8 @@ UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, I
 	debugf( NAME_Log, "Got OpenGL %s", glGetString( GL_VERSION ) );
 	UT99PerfSetInfo( "gl_version", (const char*)glGetString( GL_VERSION ) );
 	UT99PerfSetInfo( "gl_renderer", (const char*)glGetString( GL_RENDERER ) );
+	GpuTimerInit();
+	UT99PerfSetInfo( "gpu_timer", GpuQSupported ? "on" : "off" );
 
 	SupportsFogMaps = true;
 	SupportsDistanceFog = true;
@@ -375,12 +448,28 @@ UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, I
 	IdxDataPtr = IdxData;
 	IdxCount = 0;
 
-	if( UseVAO )
+	UseRing = true;
+#ifdef PLATFORM_ANDROID
 	{
-		glGenBuffers( 1, &GLBuf );
-		glBindBuffer( GL_ARRAY_BUFFER, GLBuf );
-		glBufferData( GL_ARRAY_BUFFER, VtxDataSize, (void*)VtxData, GL_DYNAMIC_DRAW );
+		char Prop[PROP_VALUE_MAX] = {0};
+		if( __system_property_get( "debug.ut99.noring", Prop ) > 0 && Prop[0] == '1' )
+			UseRing = false;
 	}
+#endif
+	if( UseRing )
+	{
+		RingVtxSize = 8 * 1024 * 1024;   // one batch is at most 18*32768 floats = 2.3 MB
+		RingIdxSize = 1 * 1024 * 1024;   // one batch is at most 64 KB
+		RingVtxOff = RingIdxOff = 0;
+		glGenBuffers( 1, &RingVBO );
+		glBindBuffer( GL_ARRAY_BUFFER, RingVBO );
+		glBufferData( GL_ARRAY_BUFFER, RingVtxSize, NULL, GL_STREAM_DRAW );
+		glGenBuffers( 1, &RingIBO );
+		glBindBuffer( GL_ELEMENT_ARRAY_BUFFER, RingIBO );
+		glBufferData( GL_ELEMENT_ARRAY_BUFFER, RingIdxSize, NULL, GL_STREAM_DRAW );
+	}
+	UT99PerfSetInfo( "vertex_ring", UseRing ? "on" : "off" );
+	debugf( NAME_Log, "NOpenGLESDrv: vertex ring buffer %s", UseRing ? "ON" : "OFF" );
 
 	WidescreenFOV = UT99AndroidReadWidescreenFOVConfigV159( WidescreenFOV );
 	UT99_ANDROID_GLES_LOGI_V28("UT99_ANDROID_V159_WIDESCREEN_FOV_INIT config=%d", WidescreenFOV ? 1 : 0);
@@ -562,6 +651,8 @@ UBOOL UNOpenGLESRenderDevice::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
 void UNOpenGLESRenderDevice::Lock( FPlane FlashScale, FPlane FlashFog, FPlane ScreenClear, DWORD RenderLockFlags, BYTE* InHitData, INT* InHitSize )
 {
     guard(UNOpenGLESRenderDevice::Lock);
+	ConfigPending = true;
+	GpuTimerBegin();
 #ifdef PLATFORM_ANDROID
     UT99AndroidForceDrawableViewportV28( Viewport, "Lock", Viewport ? Viewport->SizeX : 0, Viewport ? Viewport->SizeY : 0 );
 #endif
@@ -616,6 +707,7 @@ void UNOpenGLESRenderDevice::Unlock( UBOOL Blit )
 
 	FlushTriangles();
 
+	GpuTimerEnd();
 	glFlush();
 
 	unguard;
@@ -681,7 +773,6 @@ void UNOpenGLESRenderDevice::DrawComplexSurface( FSceneNode* Frame, FSurfaceInfo
 void UNOpenGLESRenderDevice::DrawGouraudPolygon( FSceneNode* Frame, FTextureInfo& Texture, FTransTexture** Pts, INT NumPts, DWORD PolyFlags, FSpanBuffer* SpanBuffer )
 {
 	guard(UNOpenGLESRenderDevice::DrawGouraudPolygon);
-	UT99_PERF_SCOPE(UP_Poly);
 
 	const UBOOL IsFog = ( ( PolyFlags & ( PF_RenderFog|PF_Translucent|PF_Modulated ) ) == PF_RenderFog );
 	const UBOOL IsModulated = ( PolyFlags & PF_Modulated );
@@ -897,7 +988,7 @@ void UNOpenGLESRenderDevice::ReadPixels( FColor* Pixels )
 {
 	guard(UNOpenGLESRenderDevice::ReadPixels);
 
-	glPixelStorei( GL_UNPACK_ALIGNMENT, 0 );
+	glPixelStorei( GL_PACK_ALIGNMENT, 4 );
 	glReadPixels( 0, 0, Viewport->SizeX, Viewport->SizeY, GL_RGBA, GL_UNSIGNED_BYTE, (void*)Pixels );
 
 	// Swap RGBA -> BGRA.
@@ -1104,7 +1195,7 @@ void UNOpenGLESRenderDevice::SetShader( DWORD ShaderFlags )
 		for( INT i = 0; i < UF_Count; ++i )
 			UniformsChanged[i] = true;
 
-		BYTE* Ptr = UseVAO ? nullptr : (BYTE*)VtxData;
+		BYTE* Ptr = UseRing ? nullptr : (BYTE*)VtxData;
 		for( INT i = 0; i < AT_Count; ++i )
 		{
 			if( ShaderInfo->Attribs[i] )
@@ -1206,7 +1297,9 @@ void UNOpenGLESRenderDevice::SetSceneNode( FSceneNode* Frame )
 	}
 
 #ifdef PLATFORM_ANDROID
+	if( ConfigPending )
 	{
+		ConfigPending = false;
 		UBOOL ConfigWidescreenFOV = UT99AndroidReadWidescreenFOVConfigV159( WidescreenFOV );
 		if( ConfigWidescreenFOV != WidescreenFOV )
 		{
@@ -1220,7 +1313,16 @@ void UNOpenGLESRenderDevice::SetSceneNode( FSceneNode* Frame )
 #endif
 
 	FLOAT EffectiveFovAngle = Viewport->Actor->FovAngle;
-	FLOAT EffectiveRProjZ = appTan( EffectiveFovAngle * PI / 360.0 );
+	FLOAT EffectiveRProjZ;
+	if( EffectiveFovAngle == CacheInFov && Frame->FX == CacheInFX && Frame->Proj.Z == CacheInProjZ )
+	{
+		EffectiveFovAngle = CacheOutFov;
+		EffectiveRProjZ = CacheOutRProjZ;
+	}
+	else
+	{
+	CacheInFov = EffectiveFovAngle; CacheInFX = Frame->FX; CacheInProjZ = Frame->Proj.Z;
+	EffectiveRProjZ = appTan( EffectiveFovAngle * PI / 360.0 );
 	if( Frame->FX > 0.0f && Frame->Proj.Z > 0.0f )
 	{
 		// UT99_ANDROID_V161_WIDESCREEN_FOV_SCENENODE:
@@ -1229,6 +1331,8 @@ void UNOpenGLESRenderDevice::SetSceneNode( FSceneNode* Frame )
 		// the already-built 90-degree scene in the render device.
 		EffectiveRProjZ = (0.5f * Frame->FX) / Frame->Proj.Z;
 		EffectiveFovAngle = (FLOAT)( appAtan( EffectiveRProjZ ) * 360.0 / PI );
+	}
+	CacheOutFov = EffectiveFovAngle; CacheOutRProjZ = EffectiveRProjZ;
 	}
 
 	if( Frame->FX != CurrentSceneNode.FX || Frame->FY != CurrentSceneNode.FY ||
@@ -1256,6 +1360,41 @@ void UNOpenGLESRenderDevice::SetSceneNode( FSceneNode* Frame )
 	}
 
 	unguard;
+}
+
+
+// Streams the current batch through the ring VBO/IBO. Regions are written once and never touched again until the
+// ring wraps, at which point the buffer is orphaned, so the driver never has to wait for the GPU or copy client memory.
+void UNOpenGLESRenderDevice::FlushRing()
+{
+	const DWORD VBytes = (DWORD)( (BYTE*)VtxDataPtr - (BYTE*)VtxData );
+	const DWORD IBytes = (DWORD)( (BYTE*)IdxDataPtr - (BYTE*)IdxData );
+	if( RingVtxOff + VBytes > RingVtxSize )
+	{
+		glBufferData( GL_ARRAY_BUFFER, RingVtxSize, NULL, GL_STREAM_DRAW );
+		RingVtxOff = 0;
+	}
+	if( RingIdxOff + IBytes > RingIdxSize )
+	{
+		glBufferData( GL_ELEMENT_ARRAY_BUFFER, RingIdxSize, NULL, GL_STREAM_DRAW );
+		RingIdxOff = 0;
+	}
+	glBufferSubData( GL_ARRAY_BUFFER, RingVtxOff, VBytes, VtxData );
+	glBufferSubData( GL_ELEMENT_ARRAY_BUFFER, RingIdxOff, IBytes, IdxData );
+
+	const BYTE* Ptr = (const BYTE*)(size_t)RingVtxOff;
+	for( INT i = 0; i < AT_Count; ++i )
+	{
+		if( ShaderInfo->Attribs[i] )
+		{
+			glVertexAttribPointer( i, AttribSizes[i], GL_FLOAT, GL_FALSE, ShaderInfo->NumFloats * sizeof(FLOAT), (const void*)Ptr );
+			Ptr += AttribSizes[i] * sizeof(FLOAT);
+		}
+	}
+	glDrawElements( GL_TRIANGLES, IdxDataPtr - IdxData, GL_UNSIGNED_SHORT, (const void*)(size_t)RingIdxOff );
+
+	RingVtxOff += ( VBytes + 15 ) & ~15u;
+	RingIdxOff += ( IBytes + 15 ) & ~15u;
 }
 
 void UNOpenGLESRenderDevice::SetBlend( DWORD PolyFlags, UBOOL InverseOrder )
@@ -1462,6 +1601,7 @@ void UNOpenGLESRenderDevice::UploadTexture( FTextureInfo& Info, UBOOL Masked, UB
 	{
 		Compose = (BYTE*)appRealloc( Compose, NewComposeSize, "GLComposeBuf" );
 		verify( Compose );
+		ComposeSize = NewComposeSize;
 	}
 
 	// Upload all mips.

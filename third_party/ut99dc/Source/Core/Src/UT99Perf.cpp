@@ -24,7 +24,7 @@
 CORE_API UBOOL GUT99PerfActive = 0;
 CORE_API INT   GUT99PerfDepth[UP_TimerCount];
 
-static const char* TimerNames[UP_TimerCount]     = { "level", "render", "mesh", "script", "sight", "path", "tick", "swap", "upload", "light", "getframe", "faces", "texlock", "submit", "gldraw", "bind", "shadersw", "poly" };
+static const char* TimerNames[UP_TimerCount]     = { "level", "render", "mesh", "script", "sight", "path", "tick", "swap", "upload", "light", "getframe", "faces", "texlock", "submit", "gldraw", "bind", "shadersw", "setup", "cpu", "gpu" };
 static const char* CounterNames[UC_CounterCount] = { "meshes", "tris", "draws", "texbinds", "shaders", "script_events", "sight_calls", "path_calls", "uploads" };
 
 struct FPerfState
@@ -32,6 +32,7 @@ struct FPerfState
 	FILE*  Csv;
 	std::string CsvPath, TxtPath, Dir;
 	DOUBLE StartTime, LastFrameBegin, LastFlush, FrameBeginTime;
+	DOUBLE CpuBegin = 0;
 	DOUBLE Timers[UP_TimerCount];
 	INT    Counters[UC_CounterCount];
 	INT    Frames;
@@ -49,6 +50,12 @@ struct FPerfState
 	{ memset(Timers,0,sizeof(Timers)); memset(Counters,0,sizeof(Counters)); memset(CounterSum,0,sizeof(CounterSum)); memset(BucketMs,0,sizeof(BucketMs)); memset(BucketN,0,sizeof(BucketN)); memset(BucketMax,0,sizeof(BucketMax)); }
 };
 static FPerfState GP;
+
+static DOUBLE ThreadCpuNow()
+{
+	struct timespec ts; clock_gettime( CLOCK_THREAD_CPUTIME_ID, &ts );
+	return (DOUBLE)ts.tv_sec + (DOUBLE)ts.tv_nsec * 1e-9;
+}
 
 CORE_API DOUBLE UT99PerfNow()
 {
@@ -145,6 +152,7 @@ static void StartCapture()
 	for( INT t=0; t<UP_TimerCount; t++ ) fprintf( GP.Csv, ",%s_ms", TimerNames[t] );
 	for( INT c=0; c<UC_CounterCount; c++ ) fprintf( GP.Csv, ",%s", CounterNames[c] );
 	fprintf( GP.Csv, ",pawns,actors,map,note\n" );
+	{ DOUBLE T0 = UT99PerfNow(); for( INT i=0; i<20000; i++ ) (void)UT99PerfNow(); char B[32]; snprintf( B, sizeof(B), "%.0f", ( UT99PerfNow() - T0 ) / 20000.0 * 1e9 ); UT99PerfSetInfo( "clock_gettime_ns", B ); PerfLog( ( std::string("PERF: clock_gettime ") + B + " ns/call" ).c_str() ); }
 	GP.Frames = 0; GP.FrameMs.clear();
 	for( INT t=0; t<UP_TimerCount; t++ ) GP.TimerMs[t].clear();
 	memset(GP.CounterSum,0,sizeof(GP.CounterSum)); memset(GP.BucketMs,0,sizeof(GP.BucketMs)); memset(GP.BucketN,0,sizeof(GP.BucketN)); memset(GP.BucketMax,0,sizeof(GP.BucketMax));
@@ -239,6 +247,7 @@ CORE_API void UT99PerfFrameBegin()
 	PollInput();
 	if( !GUT99PerfActive ) return;
 	GP.FrameBeginTime = UT99PerfNow();
+	GP.CpuBegin = ThreadCpuNow();
 }
 
 CORE_API void UT99PerfFrameEnd( INT Pawns, INT Actors, const TCHAR* MapName )
@@ -246,6 +255,7 @@ CORE_API void UT99PerfFrameEnd( INT Pawns, INT Actors, const TCHAR* MapName )
 	if( !GUT99PerfActive || !GP.Csv ) return;
 	DOUBLE Now = GP.FrameBeginTime;
 	GP.Timers[UP_Tick] += UT99PerfNow() - Now;   // whole UGameEngine::Tick
+	GP.Timers[UP_CPU] += ThreadCpuNow() - GP.CpuBegin;
 	DOUBLE FrameMs = ( Now - GP.LastFrameBegin ) * 1000.0;
 	GP.LastFrameBegin = Now;
 	if( GP.Frames == 0 ) FrameMs = 0;   // first row has no interval

@@ -64,7 +64,12 @@ class DLL_EXPORT UNOpenGLESRenderDevice : public URenderDevice
 	UBOOL UseBGRA;
 	UBOOL Overbright;
 	UBOOL DetailTextures;
-	UBOOL UseVAO;
+	UBOOL UseVAO;           // legacy, ignored
+	UBOOL UseRing;          // stream vertices/indices through ring VBO/IBO (debug.ut99.noring=1 disables)
+	UBOOL ConfigPending;    // re-read live config once per frame instead of per triangle
+	FLOAT CacheInFov, CacheInFX, CacheInProjZ, CacheOutFov, CacheOutRProjZ;
+	GLuint RingVBO, RingIBO;
+	DWORD RingVtxSize, RingVtxOff, RingIdxSize, RingIdxOff;
 	UBOOL WidescreenFOV;
 
 	// All currently cached textures.
@@ -183,17 +188,19 @@ class DLL_EXPORT UNOpenGLESRenderDevice : public URenderDevice
 
 private:
 	// Fixed function mode emulation.
+	void FlushRing();
 	inline void FlushTriangles()
 	{
 		if( IdxCount )
 		{
 			check( IdxDataPtr <= IdxDataEnd );
 			check( VtxDataPtr <= VtxDataEnd );
-			if ( UseVAO )
-				glBufferSubData( GL_ARRAY_BUFFER, 0, ( (BYTE*)VtxDataPtr - (BYTE*)VtxData ), VtxData );
 			{
 				UT99_PERF_SCOPE(UP_GLDraw);
-				glDrawElements( GL_TRIANGLES, IdxDataPtr - IdxData, GL_UNSIGNED_SHORT, IdxData );
+				if( UseRing )
+					FlushRing();
+				else
+					glDrawElements( GL_TRIANGLES, IdxDataPtr - IdxData, GL_UNSIGNED_SHORT, IdxData );
 			}
 			UT99_PERF_COUNT( UC_DrawCalls, 1 );
 			UT99_PERF_COUNT( UC_Tris, ( IdxDataPtr - IdxData ) / 3 );
@@ -205,6 +212,9 @@ private:
 
 	inline void BeginPoly()
 	{
+		// Never let one polygon run past the batch buffers (max ~128 verts per poly).
+		if( VtxDataPtr + 18*128 > VtxDataEnd || IdxDataPtr + 3*128 > IdxDataEnd || IdxCount > 65535 - 128 )
+			FlushTriangles();
 		VtxPolyVerts = 0;
 		IdxBase = IdxCount;
 	}

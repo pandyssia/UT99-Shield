@@ -598,7 +598,7 @@ void URender::DrawLodMesh
 		UT99_PERF_T1(TTex,UP_TexLock);
 		// Build list of all incident lights on the mesh.
 		STAT(clock(GStat.MeshLightSetupTime));
-		ExtraFlags |= GLightManager->SetupForActor( Frame, LightSink, LeafLights, Volumetrics );
+		{ UT99_PERF_SCOPE(UP_Setup); ExtraFlags |= GLightManager->SetupForActor( Frame, LightSink, LeafLights, Volumetrics ); }
 		STAT(unclock(GStat.MeshLightSetupTime));
 
 	STAT(clock(GStat.MeshLightTime)); 

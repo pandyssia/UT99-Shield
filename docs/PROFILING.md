@@ -38,7 +38,9 @@ The folder also shows over USB (MTP) under `Android/data/com.ast.ut99/files/perf
 | `frame_ms`/`faces_ms`/`texlock_ms`/`submit_ms` (LOD meshes) | per-mesh split: vertex transform (`GetFrame`), face/LOD setup, texture locks, triangle submission to the driver (includes driver vertex copy and flushes) |
 | `bind_ms` | texture change in the driver: bind lookup, `glBindTexture`, any upload (flush excluded) |
 | `shadersw_ms` | shader program switch: `glUseProgram` and attribute setup |
-| `poly_ms` | whole `DrawGouraudPolygon` call (all state checks, the vertex copy, and any flush it triggers) |
+| `setup_ms` | actor light setup (`SetupForActor`) |
+| `cpu_ms` | game-thread CPU time inside the tick. `tick_ms - cpu_ms` is time spent blocked (vsync, GL driver waits) |
+| `gpu_ms` | GPU time for the frame draw (GL timer query), lagged 1-3 frames; absent if the extension is missing |
 | `gldraw_ms` | time inside `glDrawElements` (all geometry); part of `render_ms` |
 | `light_ms` | mesh vertex lighting batch (normals, lights, fog, projection); part of `mesh_ms` |
 | `level_ms` | level tick: actor ticks, script state code, physics, AI |

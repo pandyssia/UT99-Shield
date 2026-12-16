@@ -568,7 +568,7 @@ void URender::DrawMesh
 
 		// Build list of all incident lights on the mesh.
 		STAT(clock(GStat.MeshLightSetupTime));
-		ExtraFlags |= GLightManager->SetupForActor( Frame, Owner, LeafLights, Volumetrics );
+		{ UT99_PERF_SCOPE(UP_Setup); ExtraFlags |= GLightManager->SetupForActor( Frame, Owner, LeafLights, Volumetrics ); }
 		STAT(unclock(GStat.MeshLightSetupTime));
 
 		// Perform all vertex lighting. UT99-Shield: batched (NEON) lighting.
