@@ -5,6 +5,8 @@
 #include "glm/ext/matrix_clip_space.hpp"
 #include "SDL.h"
 
+#include <atomic>
+#include <new>
 #include "NOpenGLESDrvPrivate.h"
 #ifdef PLATFORM_ANDROID
 #include <sys/system_properties.h>
@@ -354,6 +356,7 @@ static PFNGLBEGINQUERYEXTPROC          pBeginQuery;
 static PFNGLENDQUERYEXTPROC            pEndQuery;
 static PFNGLGETQUERYOBJECTUIVEXTPROC   pGetQueryuiv;
 static PFNGLGETQUERYOBJECTUI64VEXTPROC pGetQueryui64v;
+static std::atomic<int> GpuUs( 0 );
 static GLuint GpuQ[4];
 static BYTE   GpuQPending[4];
 static INT    GpuQNext = 0, GpuQCur = 0;
@@ -385,7 +388,7 @@ static void GpuTimerPoll()
 		glGetIntegerv( GL_GPU_DISJOINT_EXT, &Disjoint );
 		GLuint64EXT Ns = 0;
 		pGetQueryui64v( GpuQ[i], GL_QUERY_RESULT_EXT, &Ns );
-		if( !Disjoint ) UT99PerfAddTime( UP_GPU, (DOUBLE)Ns * 1e-9 );
+		if( !Disjoint ) GpuUs += (int)( Ns / 1000 );
 		GpuQPending[i] = 0;
 	}
 }
@@ -470,6 +473,7 @@ UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, I
 	}
 	UT99PerfSetInfo( "vertex_ring", UseRing ? "on" : "off" );
 	debugf( NAME_Log, "NOpenGLESDrv: vertex ring buffer %s", UseRing ? "ON" : "OFF" );
+	UT99GLInit( UseRing );
 
 	WidescreenFOV = UT99AndroidReadWidescreenFOVConfigV159( WidescreenFOV );
 	UT99_ANDROID_GLES_LOGI_V28("UT99_ANDROID_V159_WIDESCREEN_FOV_INIT config=%d", WidescreenFOV ? 1 : 0);
@@ -556,6 +560,7 @@ UBOOL UNOpenGLESRenderDevice::SetRes( INT NewX, INT NewY, INT NewColorBytes, UBO
 void UNOpenGLESRenderDevice::Exit()
 {
 	guard(UNOpenGLESRenderDevice::Exit);
+	UT99GLAcquire();
 
 	debugf( NAME_Log, "Shutting down OpenGL ES2 renderer" );
 
@@ -583,6 +588,7 @@ void UNOpenGLESRenderDevice::PostEditChange()
 void UNOpenGLESRenderDevice::Flush( UBOOL AllowPrecache )
 {
 	guard(UNOpenGLESRenderDevice::Flush);
+	UT99GLAcquire();
 
 	if( TexAlloc.Num() )
 	{
@@ -652,7 +658,9 @@ void UNOpenGLESRenderDevice::Lock( FPlane FlashScale, FPlane FlashFog, FPlane Sc
 {
     guard(UNOpenGLESRenderDevice::Lock);
 	ConfigPending = true;
-	GpuTimerBegin();
+	UT99GLFrameBegin();
+	UT99PerfAddTime( UP_GPU, GpuUs.exchange( 0 ) * 1e-6 );
+	UT99GLCmd( []{ GpuTimerBegin(); } );
 #ifdef PLATFORM_ANDROID
     UT99AndroidForceDrawableViewportV28( Viewport, "Lock", Viewport ? Viewport->SizeX : 0, Viewport ? Viewport->SizeY : 0 );
 #endif
@@ -707,7 +715,7 @@ void UNOpenGLESRenderDevice::Unlock( UBOOL Blit )
 
 	FlushTriangles();
 
-	GpuTimerEnd();
+	UT99GLCmd( []{ GpuTimerEnd(); } );
 	glFlush();
 
 	unguard;
@@ -987,6 +995,7 @@ void UNOpenGLESRenderDevice::GetStats( TCHAR* Result )
 void UNOpenGLESRenderDevice::ReadPixels( FColor* Pixels )
 {
 	guard(UNOpenGLESRenderDevice::ReadPixels);
+	UT99GLAcquire();
 
 	glPixelStorei( GL_PACK_ALIGNMENT, 4 );
 	glReadPixels( 0, 0, Viewport->SizeX, Viewport->SizeY, GL_RGBA, GL_UNSIGNED_BYTE, (void*)Pixels );
@@ -1078,6 +1087,7 @@ GLuint UNOpenGLESRenderDevice::CompileShader( GLenum Type, const char* Text )
 UNOpenGLESRenderDevice::FCachedShader* UNOpenGLESRenderDevice::CreateShader( DWORD ShaderFlags )
 {
 	guard(UNOpenGLESRenderDevice::CreateShader);
+	UT99GLAcquire();   // needs GL return values
 
 	static const char* FlagNames[SF_Count] = {
 		"SF_Texture0", "SF_Texture1", "SF_Texture2", "SF_Texture3",
@@ -1563,7 +1573,7 @@ void UNOpenGLESRenderDevice::SetTexture( INT TMU, FTextureInfo& Info, DWORD Poly
 		FCachedTexture NewTexture;
 		FCachedTexture& TexRef = BindMap.Set( NewCacheID, NewTexture );
 		Bind = &TexRef;
-		glGenTextures( 1, &Bind->Id );
+		Bind->Id = UT99GLGenTexture();
 		TexAlloc.AddItem( Bind->Id );
 	}
 

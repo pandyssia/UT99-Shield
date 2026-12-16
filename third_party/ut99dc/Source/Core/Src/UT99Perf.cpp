@@ -24,7 +24,7 @@
 CORE_API UBOOL GUT99PerfActive = 0;
 CORE_API INT   GUT99PerfDepth[UP_TimerCount];
 
-static const char* TimerNames[UP_TimerCount]     = { "level", "render", "mesh", "script", "sight", "path", "tick", "swap", "upload", "light", "getframe", "faces", "texlock", "submit", "gldraw", "bind", "shadersw", "setup", "cpu", "gpu" };
+static const char* TimerNames[UP_TimerCount]     = { "level", "render", "mesh", "script", "sight", "path", "tick", "swap", "upload", "light", "getframe", "faces", "texlock", "submit", "gldraw", "bind", "shadersw", "setup", "cpu", "gpu", "exec", "rtwait" };
 static const char* CounterNames[UC_CounterCount] = { "meshes", "tris", "draws", "texbinds", "shaders", "script_events", "sight_calls", "path_calls", "uploads" };
 
 struct FPerfState
@@ -50,6 +50,10 @@ struct FPerfState
 	{ memset(Timers,0,sizeof(Timers)); memset(Counters,0,sizeof(Counters)); memset(CounterSum,0,sizeof(CounterSum)); memset(BucketMs,0,sizeof(BucketMs)); memset(BucketN,0,sizeof(BucketN)); memset(BucketMax,0,sizeof(BucketMax)); }
 };
 static FPerfState GP;
+
+CORE_API bool (*GUT99SwapHook)( void* ) = 0;
+CORE_API void (*GUT99GLAcquireHook)() = 0;
+CORE_API bool (*GUT99GLOwnedHook)() = 0;
 
 static DOUBLE ThreadCpuNow()
 {

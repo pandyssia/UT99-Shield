@@ -3991,6 +3991,7 @@ void UNSDLViewport::OpenWindow( DWORD InParentWindow, UBOOL Temporary, INT NewX,
 		// Create GL context or SDL renderer if needed.
 		if( DoOpenGL )
 		{
+			if( GUT99GLAcquireHook ) GUT99GLAcquireHook();
 			if( !GLCtx )
 			{
 				GLCtx = SDL_GL_CreateContext( hWnd );
@@ -4135,6 +4136,7 @@ void UNSDLViewport::CloseWindow()
 		}
 		if( GLCtx )
 		{
+			if( GUT99GLAcquireHook ) GUT99GLAcquireHook();
 			SDL_GL_DeleteContext( GLCtx );
 			GLCtx = NULL;
 		}
@@ -4287,6 +4289,7 @@ void UNSDLViewport::Unlock( UBOOL Blit )
 		if( GLCtx )
 		{
 
+			if( !GUT99SwapHook || !GUT99SwapHook( hWnd ) )
 			{
 				UT99_PERF_SCOPE(UP_Swap);
 				SDL_GL_SwapWindow( hWnd );
@@ -4323,7 +4326,7 @@ void UNSDLViewport::MakeCurrent()
 			OldViewport->UpdateWindowFrame();
 		}
 	}
-	if( GLCtx )
+	if( GLCtx && !( GUT99GLOwnedHook && GUT99GLOwnedHook() ) )
 	{
 		SDL_GL_MakeCurrent( hWnd, GLCtx );
 	}

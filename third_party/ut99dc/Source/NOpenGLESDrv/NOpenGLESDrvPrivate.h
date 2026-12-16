@@ -5,6 +5,7 @@
 #include "glad.h"
 #include "glm/matrix.hpp"
 #include "RenderPrivate.h"
+#include "UT99GLThread.h"   // must come last: redirects the driver's GL calls
 
 /*------------------------------------------------------------------------------------
 	OpenGL rendering private definitions.

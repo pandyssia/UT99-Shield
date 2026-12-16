@@ -39,6 +39,8 @@ The folder also shows over USB (MTP) under `Android/data/com.ast.ut99/files/perf
 | `bind_ms` | texture change in the driver: bind lookup, `glBindTexture`, any upload (flush excluded) |
 | `shadersw_ms` | shader program switch: `glUseProgram` and attribute setup |
 | `setup_ms` | actor light setup (`SetupForActor`) |
+| `exec_ms` | render-thread time spent executing GL commands (swap excluded), one frame behind |
+| `rtwait_ms` | game thread blocked waiting for the render thread; large means the render thread is the limit |
 | `cpu_ms` | game-thread CPU time inside the tick. `tick_ms - cpu_ms` is time spent blocked (vsync, GL driver waits) |
 | `gpu_ms` | GPU time for the frame draw (GL timer query), lagged 1-3 frames; absent if the extension is missing |
 | `gldraw_ms` | time inside `glDrawElements` (all geometry); part of `render_ms` |
@@ -68,3 +70,7 @@ Same map, same spot, same bot skill, 60 s each. Record with 0, 2, 4 and 8 bots, 
 - `level_ms` high, `render_ms` low: AI, script, sight, physics. Look at `script_ms`, `sight_ms`, `path_ms`.
 - `render_ms` high: compare `mesh_ms`, `draws`, `texbinds`, `shaders`. `render_ms` minus `mesh_ms` is world geometry and GPU wait.
 - `frame_ms` above `level_ms + render_ms`: the tick-rate sleep, input and SDL swap/vsync wait.
+
+## Render thread
+
+GL calls are recorded on the game thread and executed on a `UT99Render` thread, at most one frame behind. `adb shell setprop debug.ut99.renderthread 0` turns it off (1 = record and execute on the game thread, 2 = threaded, default). Restart the game after changing it. It needs the vertex ring buffer, so `debug.ut99.noring=1` also turns it off. With the thread on, `swap_ms` is the render thread's swap time, and `gldraw_ms` / `bind_ms` only measure recording.

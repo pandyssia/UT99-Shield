@@ -10,13 +10,18 @@
 // Timers (seconds per frame, summed). Script is inclusive of Sight/Path.
 // Setup = actor light setup; CPU = game-thread CPU time inside Tick (Tick - CPU = blocked); GPU = GL timer query, lagged 1-3 frames.
 // Tick = whole UGameEngine::Tick; Swap = SDL_GL_SwapWindow (vsync wait); Upload = GL texture upload.
-enum { UP_Level, UP_Render, UP_Mesh, UP_Script, UP_Sight, UP_Path, UP_Tick, UP_Swap, UP_Upload, UP_Light, UP_Frame, UP_Faces, UP_TexLock, UP_Submit, UP_GLDraw, UP_Bind, UP_ShaderSw, UP_Setup, UP_CPU, UP_GPU, UP_TimerCount };
+enum { UP_Level, UP_Render, UP_Mesh, UP_Script, UP_Sight, UP_Path, UP_Tick, UP_Swap, UP_Upload, UP_Light, UP_Frame, UP_Faces, UP_TexLock, UP_Submit, UP_GLDraw, UP_Bind, UP_ShaderSw, UP_Setup, UP_CPU, UP_GPU, UP_Exec, UP_RTWait, UP_TimerCount };
 // Counters (per frame, summed).
 enum { UC_Meshes, UC_Tris, UC_DrawCalls, UC_TexBinds, UC_ShaderSwitch,
        UC_ScriptEvents, UC_SightCalls, UC_PathCalls, UC_Uploads, UC_CounterCount };
 
 extern CORE_API UBOOL GUT99PerfActive;
 extern CORE_API INT   GUT99PerfDepth[UP_TimerCount];
+
+// Render-thread hooks, set by the GL driver and used by the viewport (null when the thread is off).
+extern CORE_API bool (*GUT99SwapHook)( void* Window );   // true: swap was queued
+extern CORE_API void (*GUT99GLAcquireHook)();            // make the context current on the game thread
+extern CORE_API bool (*GUT99GLOwnedHook)();              // true: the render thread holds the context
 
 CORE_API DOUBLE UT99PerfNow();
 CORE_API void   UT99PerfAddTime( INT Timer, DOUBLE Seconds );
