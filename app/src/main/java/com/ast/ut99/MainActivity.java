@@ -886,7 +886,14 @@ public class MainActivity extends Activity {
         }
 
         InstallStats stats = new InstallStats();
-        copyLegacyChildren(source, targetRoot, targetRoot, stats);
+        // Copy everything first, so a failed or self-referencing import leaves the install alone.
+        File stagingData = createTargetSiblingStagingData(targetRoot);
+        try {
+            copyLegacyChildren(source, stagingData, targetRoot, stats);
+            moveStagedInto(stagingData, targetRoot);
+        } finally {
+            deleteRecursive(stagingData.getParentFile());
+        }
         if (!UT99Paths.hasUsableGameData(targetRoot)) {
             throw new IOException("Import finished, but required UT99 files were not found in " + targetRoot.getAbsolutePath());
         }
@@ -1003,7 +1010,14 @@ public class MainActivity extends Activity {
         }
 
         InstallStats stats = new InstallStats();
-        copyDocumentChildren(treeUri, sourceDocument, targetRoot, stats);
+        // The picked folder may be the install itself. Never write over a file that is still being read.
+        File stagingData = createTargetSiblingStagingData(targetRoot);
+        try {
+            copyDocumentChildren(treeUri, sourceDocument, stagingData, stats);
+            moveStagedInto(stagingData, targetRoot);
+        } finally {
+            deleteRecursive(stagingData.getParentFile());
+        }
         if (!UT99Paths.hasUsableGameData(targetRoot)) {
             throw new IOException("Import finished, but required UT99 files were not found in " + targetRoot.getAbsolutePath());
         }
@@ -1265,12 +1279,14 @@ public class MainActivity extends Activity {
                 if (backup.exists()) deleteRecursive(backup);
                 if (targetRoot.renameTo(backup)) {
                     backupActive = true;
-                } else {
-                    clearDirectory(targetRoot);
                 }
             }
 
-            if (!stagingData.renameTo(targetRoot)) {
+            if (!backupActive && targetRoot.exists()) {
+                // The old install could not be moved aside: merge into it, keeping the user's files.
+                dropStagedUserFiles(targetRoot, stagingData);
+                moveStagedInto(stagingData, targetRoot);
+            } else if (!stagingData.renameTo(targetRoot)) {
                 if (!targetRoot.exists() && !targetRoot.mkdirs()) {
                     throw new IOException("Cannot create " + targetRoot.getAbsolutePath());
                 }
@@ -1283,6 +1299,7 @@ public class MainActivity extends Activity {
             }
 
             if (backupActive && backup != null) {
+                copyUserFiles(backup, targetRoot);
                 deleteRecursive(backup);
                 backupActive = false;
             }
@@ -1299,6 +1316,68 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Settings written by the game and the launcher. Together with Save/ they belong to the user.
+    private static final String[] USER_INI_FILES = {"AndroidUT99.ini", "AndroidUser.ini", "User.ini"};
+
+    private File childIgnoreCase(File dir, String name) {
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.getName().equalsIgnoreCase(name)) return child;
+            }
+        }
+        return new File(dir, name);
+    }
+
+    // Carries Save/ and the user's settings from the old install into the new one.
+    private void copyUserFiles(File oldRoot, File newRoot) throws IOException {
+        File oldSave = childIgnoreCase(oldRoot, "Save");
+        if (oldSave.isDirectory()) {
+            if (oldSave.listFiles() == null) throw new IOException("Cannot read " + oldSave.getAbsolutePath());
+            copyLegacyChildren(oldSave, childIgnoreCase(newRoot, "Save"), newRoot, new InstallStats());
+        }
+        File oldSystem = childIgnoreCase(oldRoot, "System");
+        File newSystem = childIgnoreCase(newRoot, "System");
+        for (String name : USER_INI_FILES) {
+            File oldIni = childIgnoreCase(oldSystem, name);
+            if (oldIni.isFile()) copyLegacyFile(oldIni, childIgnoreCase(newSystem, name), new InstallStats());
+        }
+    }
+
+    // For merging into an existing install: removes staged files that would replace a user file.
+    private void dropStagedUserFiles(File targetRoot, File stagingData) throws IOException {
+        File stagedSave = childIgnoreCase(stagingData, "Save");
+        File[] saves = stagedSave.listFiles();
+        if (saves != null) {
+            File targetSave = childIgnoreCase(targetRoot, "Save");
+            for (File save : saves) {
+                if (childIgnoreCase(targetSave, save.getName()).exists()) deleteRecursive(save);
+            }
+        }
+        File stagedSystem = childIgnoreCase(stagingData, "System");
+        File targetSystem = childIgnoreCase(targetRoot, "System");
+        for (String name : USER_INI_FILES) {
+            if (childIgnoreCase(targetSystem, name).exists()) deleteRecursive(childIgnoreCase(stagedSystem, name));
+        }
+    }
+
+    // Moves a staged tree over the install. Renames within one volume need no free space.
+    private void moveStagedInto(File sourceDir, File targetDir) throws IOException {
+        if (!targetDir.exists() && !targetDir.mkdirs()) {
+            throw new IOException("Cannot create " + targetDir.getAbsolutePath());
+        }
+        File[] children = sourceDir.listFiles();
+        if (children == null) throw new IOException("Cannot read " + sourceDir.getAbsolutePath());
+        for (File child : children) {
+            File out = new File(targetDir, child.getName());
+            if (child.isDirectory()) {
+                moveStagedInto(child, out);
+            } else if (!child.renameTo(out)) {
+                copyLegacyFile(child, out, new InstallStats());
+            }
+        }
+    }
+
     private File createTargetSiblingStagingData(File targetRoot) throws IOException {
         File parent = targetRoot.getParentFile();
         if (parent == null) throw new IOException("Install target has no parent folder.");
@@ -1309,7 +1388,7 @@ public class MainActivity extends Activity {
         if (!stagingData.mkdirs() && !stagingData.isDirectory()) {
             throw new IOException("Cannot create temporary install folder in " + parent.getAbsolutePath());
         }
-        android.util.Log.i("UT99Installer", "streaming ZIP staging=" + stagingData.getAbsolutePath() + " target=" + targetRoot.getAbsolutePath());
+        android.util.Log.i("UT99Installer", "install staging=" + stagingData.getAbsolutePath() + " target=" + targetRoot.getAbsolutePath());
         return stagingData;
     }
 
@@ -1328,21 +1407,16 @@ public class MainActivity extends Activity {
         for (File child : children) {
             if (child == null) continue;
             String name = child.getName();
-            if (name.startsWith(".ut99-install-staging-") || name.startsWith(".ut99-install-backup-")) {
+            // A backup left by an interrupted import may hold the only copy of the saves: keep it.
+            String[] saves = childIgnoreCase(child, "Save").list();
+            boolean holdsSaves = name.startsWith(".ut99-install-backup-") && saves != null && saves.length > 0;
+            if (!holdsSaves && (name.startsWith(".ut99-install-staging-") || name.startsWith(".ut99-install-backup-"))) {
                 try {
                     deleteRecursive(child);
                 } catch (IOException ex) {
                     android.util.Log.w("UT99Installer", "could not delete old install work folder " + child.getAbsolutePath(), ex);
                 }
             }
-        }
-    }
-
-    private void clearDirectory(File dir) throws IOException {
-        File[] children = dir.listFiles();
-        if (children == null) return;
-        for (File child : children) {
-            deleteRecursive(child);
         }
     }
 

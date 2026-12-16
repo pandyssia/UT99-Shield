@@ -106,6 +106,10 @@ void UNSDLClient::Destroy()
 
 	Controller = NULL;
 
+	// Take the GL context back from the render thread before SDL destroys the window.
+	if( GUT99GLAcquireHook )
+		GUT99GLAcquireHook();
+
 	SDL_QuitSubSystem( SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK );
 
 	UClient::Destroy();

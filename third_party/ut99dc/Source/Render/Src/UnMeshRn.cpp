@@ -588,7 +588,7 @@ void URender::DrawMesh
 						FMeshVertConnect& Connect = Mesh->Connects(iVert);
 						for( INT k=0; k<Connect.NumVertTriangles; k++ )
 							Norm += TriNormals[Mesh->VertLinks(Connect.TriangleListOffset + k)];
-						Vert.Normal = FPlane( Vert.Point, Norm * DivSqrtApprox(Norm.SizeSquared()) );
+						Vert.Normal = FPlane( Vert.Point, Norm * DivSqrtApprox(Norm.SizeSquared()+0.001) ); // no NaN if the triangle normals cancel
 
 						// Fatten it if desired.
 						if( Fatten )
