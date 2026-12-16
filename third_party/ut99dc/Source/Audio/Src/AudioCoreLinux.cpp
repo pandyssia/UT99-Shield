@@ -23,6 +23,10 @@ Revision history:
 #if defined(__ANDROID__)
 #include <sys/select.h>
 #include "SDL.h"
+#include <stdlib.h>
+#if defined(__ANDROID__)
+#include <sys/system_properties.h>
+#endif
 #else
 #include <sys/ioctl.h>
 #include <linux/soundcard.h>
@@ -56,9 +60,22 @@ static SDL_AudioDeviceID AndroidAudioDevice = 0;
 // Wait until at most two mixed buffers remain queued. Sleep for roughly the
 // time the surplus needs to play out instead of waking up every millisecond
 // (about a thousand wake-ups and SDL device locks per second on OUYA).
+static INT UT99AndroidProp( const char* Name, INT Default )
+{
+	char Prop[PROP_VALUE_MAX] = {0};
+	if( __system_property_get( Name, Prop ) > 0 && Prop[0] )
+		return atoi( Prop );
+	return Default;
+}
+
 static void UT99AndroidWaitForQueueSpacePerfA()
 {
-	const Uint32 Target = (Uint32)(BufferSize * 2);
+	// UT99-Shield: keep at most (queue+1) buffers queued. Default queue=1; tune with
+	// `adb shell setprop debug.ut99.audio_queue N` (restart the game).
+	static INT QueueBuffers = -1;
+	if( QueueBuffers < 0 )
+		QueueBuffers = Clamp( UT99AndroidProp( "debug.ut99.audio_queue", 1 ), 1, 4 );
+	const Uint32 Target = (Uint32)(BufferSize * QueueBuffers);
 	const INT BytesPerFrame = ((AudioFormat & AUDIO_STEREO) ? 2 : 1) * (INT)sizeof(SWORD);
 	const INT BytesPerMs = Max( 1, (AudioRate * BytesPerFrame) / 1000 );
 	for( ;; )
@@ -101,8 +118,14 @@ INT OpenAudio( DWORD Rate, INT OutputMode, INT Latency )
 	// UT99_ANDROID_V80_OUYA_LOW_LATENCY_AUDIO:
 	// Keep Android queued audio short. OUYA/Android 4 can otherwise build up
 	// a very audible delay after a few seconds even though playback itself works.
-	INT WantedSamples = (INT)((Rate * Max(Latency,10)) / 1000);
-	WantedSamples = Clamp( NextPowerOfTwo(WantedSamples), 256, 1024 );
+	// UT99-Shield: run at the device's native rate (48000 Hz on Shield) so Android grants
+	// the low-latency FAST track instead of resampling 22050 -> 48000 in AudioFlinger
+	// (the log showed "FAST denied ... track 22050 Hz, output 48000 Hz", ~86 ms floor).
+	// Overrides: debug.ut99.audio_rate / debug.ut99.audio_samples (restart the game).
+	Rate = (DWORD)UT99AndroidProp( "debug.ut99.audio_rate", 48000 );
+	INT WantedSamples = UT99AndroidProp( "debug.ut99.audio_samples", 512 );
+	WantedSamples = Clamp( NextPowerOfTwo(WantedSamples), 128, 2048 );
+	(void)Latency;
 
 	Want.freq     = Rate;
 	Want.format   = AUDIO_S16SYS;

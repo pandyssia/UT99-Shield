@@ -11,6 +11,9 @@ Revision history:
 ------------------------------------------------------------------------------------*/
 
 #include "AudioPrivate.h"
+#if defined(__ANDROID__)
+#include "SDL.h"
+#endif
 
 /*------------------------------------------------------------------------------------
 	Mixing functions.
@@ -23,6 +26,10 @@ Revision history:
 
 void* DoSound(void* Arguments)
 {
+#if defined(__ANDROID__)
+	// UT99-Shield: the mixer must not be starved or short device buffers underrun.
+	SDL_SetThreadPriority( SDL_THREAD_PRIORITY_TIME_CRITICAL );
+#endif
 	// Allocate the mixing buffer.
 	ALock;
 	MixBuffer = appMalloc(BufferSize, TEXT("Mixing Buffer"));
@@ -318,6 +325,47 @@ void MixVoice16to16(INT VoiceIndex)
 	}
 }
 
+// UT99-Shield: linear-interpolation resampler for non-integer rate ratios
+// (e.g. 22050 -> 48000), so the device can run at its native rate (low latency).
+static void ConvertVoiceLinear( Voice* InVoice, UBOOL Is16 )
+{
+	const long long VoiceRate = InVoice->pSample->SamplesPerSec;
+	const long long OutRate   = AudioRate;
+	const INT OldLen = InVoice->pSample->Length;
+	if( OldLen <= 0 )
+	{
+		InVoice->pSample->SamplesPerSec = AudioRate;
+		return;
+	}
+	const INT NewSize = (INT)( ( (long long)OldLen * OutRate + VoiceRate - 1 ) / VoiceRate );
+	void* NewData = appMalloc( Is16 ? NewSize*2 : NewSize, TEXT("Sample Data") );
+	check(NewData);
+	for( INT j=0; j<NewSize; j++ )
+	{
+		long long Pos = (long long)j * VoiceRate;
+		INT  Idx  = (INT)( Pos / OutRate );
+		INT  Frac = (INT)( ( Pos % OutRate ) * 256 / OutRate );
+		if( Idx >= OldLen ) { Idx = OldLen-1; Frac = 0; }
+		INT  Idx2 = Idx+1 < OldLen ? Idx+1 : Idx;
+		if( Is16 )
+		{
+			const SWORD* S = (const SWORD*) InVoice->pSample->Data;
+			((SWORD*)NewData)[j] = (SWORD)( S[Idx] + ( ( (INT)S[Idx2] - (INT)S[Idx] ) * Frac >> 8 ) );
+		}
+		else
+		{
+			const BYTE* S = (const BYTE*) InVoice->pSample->Data;
+			((BYTE*)NewData)[j] = (BYTE)( S[Idx] + ( ( (INT)S[Idx2] - (INT)S[Idx] ) * Frac >> 8 ) );
+		}
+	}
+	InVoice->PlayPosition = 0;
+	InVoice->pSample->SamplesPerSec = AudioRate;
+	InVoice->pSample->Length = NewSize;
+	void* OldData = InVoice->pSample->Data;
+	InVoice->pSample->Data = NewData;
+	appFree( OldData );
+}
+
 // Convert an 8 bit unsigned voice to the current rate.
 // Maintains unsignedness.
 void ConvertVoice8( Voice* InVoice )
@@ -326,6 +374,11 @@ void ConvertVoice8( Voice* InVoice )
 	INT VoiceRate = InVoice->pSample->SamplesPerSec;
 	if ((VoiceRate != 11025) && (VoiceRate != 22050) && (VoiceRate != 44100))
 		appErrorf( TEXT("Unsupported playback rate: %i"), VoiceRate );
+	if( (AudioRate % VoiceRate) != 0 && (VoiceRate % AudioRate) != 0 )
+	{
+		ConvertVoiceLinear( InVoice, 0 );
+		return;
+	}
 	if (VoiceRate > AudioRate)
 	{
 		// This voice is slower than our current rate.
@@ -388,6 +441,11 @@ void ConvertVoice16( Voice* InVoice )
 	INT VoiceRate = InVoice->pSample->SamplesPerSec;
 	if ((VoiceRate != 11025) && (VoiceRate != 22050) && (VoiceRate != 44100))
 		appErrorf( TEXT("Unsupported playback rate: %i"), VoiceRate );
+	if( (AudioRate % VoiceRate) != 0 && (VoiceRate % AudioRate) != 0 )
+	{
+		ConvertVoiceLinear( InVoice, 1 );
+		return;
+	}
 	if (VoiceRate > AudioRate)
 	{
 		// This voice is faster than our current rate.
