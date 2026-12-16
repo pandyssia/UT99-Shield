@@ -191,7 +191,10 @@ private:
 			check( VtxDataPtr <= VtxDataEnd );
 			if ( UseVAO )
 				glBufferSubData( GL_ARRAY_BUFFER, 0, ( (BYTE*)VtxDataPtr - (BYTE*)VtxData ), VtxData );
-			glDrawElements( GL_TRIANGLES, IdxDataPtr - IdxData, GL_UNSIGNED_SHORT, IdxData );
+			{
+				UT99_PERF_SCOPE(UP_GLDraw);
+				glDrawElements( GL_TRIANGLES, IdxDataPtr - IdxData, GL_UNSIGNED_SHORT, IdxData );
+			}
 			UT99_PERF_COUNT( UC_DrawCalls, 1 );
 			UT99_PERF_COUNT( UC_Tris, ( IdxDataPtr - IdxData ) / 3 );
 			IdxCount = 0;

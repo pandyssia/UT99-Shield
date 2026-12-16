@@ -113,10 +113,12 @@ void URender::DrawLodMesh
 	FTransTexture* Samples = &AllSamples[Mesh->SpecialVerts]; 
 
 	guardSlow(Transform);
+	UT99_PERF_T0(TFrame);
 	STAT(clock(GStat.MeshGetFrameTime));
 	// On top of a possibly changed VertexSubSet, we always get Mesh->SpecialVerts extra vertices returned.
 	Mesh->GetFrame( &AllSamples->Point, sizeof(AllSamples[0]), bWire ? GMath.UnitCoords : Coords, Owner, VertexSubset );
 	STAT(unclock(GStat.MeshGetFrameTime));
+	UT99_PERF_T1(TFrame,UP_Frame);
 	unguardSlow;
 	
 
@@ -362,6 +364,7 @@ void URender::DrawLodMesh
 
 	// Dynamic Face array setup. All faces with valid LOD level get their 3 wedges LOD-processed/morphed,
 	// and these get flagged as processed using the (full sized) WedgePool table.	
+	UT99_PERF_T0(TFaces);
 	TArray<FMeshFaceSort> FacePool;
 	TArray<FMeshWedge>    WedgePool;
 	WedgePool.AddZeroed( Mesh->Wedges.Num() );
@@ -559,6 +562,8 @@ void URender::DrawLodMesh
 		FLOAT Fatness  = (Owner->Fatness/16.0)-8.0;
 		//FLOAT Detail   = GlobalMeshLOD * Owner->DrawScale / (0.5f * Frame->RProj.Z * Max(1.0f,Owner->Location.TransformPointBy(Coords).Z));
 
+		UT99_PERF_T1(TFaces,UP_Faces);
+		UT99_PERF_T0(TTex);
 		// Sort by depth.
 		if( SoftwareRendering ) 
 		{
@@ -590,6 +595,7 @@ void URender::DrawLodMesh
 		check(EnvironmentMap);
 		EnvironmentMap->Lock( EnvironmentInfo, Frame->Viewport->CurrentTime, -1, Frame->Viewport->RenDev );
 
+		UT99_PERF_T1(TTex,UP_TexLock);
 		// Build list of all incident lights on the mesh.
 		STAT(clock(GStat.MeshLightSetupTime));
 		ExtraFlags |= GLightManager->SetupForActor( Frame, LightSink, LeafLights, Volumetrics );
@@ -633,6 +639,7 @@ void URender::DrawLodMesh
 		STAT(unclock(GStat.MeshLightTime));
 
 		// Draw the triangles.
+		UT99_PERF_T0(TSubmit);
 		STAT(GStat.MeshPolyCount+=FacePool.Num());
 
 		// Reset cached material indicator.
@@ -675,6 +682,7 @@ void URender::DrawLodMesh
 			RenderSubsurface( Frame, *Info, SpanBuffer, Pts, MatFlags, 0 );
 		}
 
+	UT99_PERF_T1(TSubmit,UP_Submit);
 	GLightManager->FinishActor();
 	for( i=0; i<Mesh->Textures.Num(); i++ )
 		{

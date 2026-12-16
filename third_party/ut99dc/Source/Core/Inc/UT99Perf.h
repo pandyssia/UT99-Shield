@@ -9,7 +9,7 @@
 
 // Timers (seconds per frame, summed). Script is inclusive of Sight/Path.
 // Tick = whole UGameEngine::Tick; Swap = SDL_GL_SwapWindow (vsync wait); Upload = GL texture upload.
-enum { UP_Level, UP_Render, UP_Mesh, UP_Script, UP_Sight, UP_Path, UP_Tick, UP_Swap, UP_Upload, UP_Light, UP_TimerCount };
+enum { UP_Level, UP_Render, UP_Mesh, UP_Script, UP_Sight, UP_Path, UP_Tick, UP_Swap, UP_Upload, UP_Light, UP_Frame, UP_Faces, UP_TexLock, UP_Submit, UP_GLDraw, UP_TimerCount };
 // Counters (per frame, summed).
 enum { UC_Meshes, UC_Tris, UC_DrawCalls, UC_TexBinds, UC_ShaderSwitch,
        UC_ScriptEvents, UC_SightCalls, UC_PathCalls, UC_Uploads, UC_CounterCount };
@@ -48,6 +48,9 @@ struct FUT99PerfScope
 	}
 };
 #define UT99_PERF_SCOPE(Timer) FUT99PerfScope UT99PerfScope_##Timer( Timer )
+// Manual start/stop timing for spans that cross block structure.
+#define UT99_PERF_T0(v) DOUBLE v = GUT99PerfActive ? UT99PerfNow() : 0
+#define UT99_PERF_T1(v,Timer) do{ if( v != 0 ) UT99PerfAddTime( Timer, UT99PerfNow() - v ); }while(0)
 #define UT99_PERF_COUNT(Counter,N) do{ if( GUT99PerfActive ) UT99PerfAddCount( Counter, N ); }while(0)
 
 #endif
