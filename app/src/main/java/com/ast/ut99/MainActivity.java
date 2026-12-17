@@ -145,7 +145,8 @@ public class MainActivity extends Activity {
         }
 
         android.util.Log.w("UT99Installer", "data check failed root=" + selectedRoot.getAbsolutePath());
-        if (UT99Paths.hasUsableGameData(selectedRoot)) {
+        // Not on the "UT99 Data" screen with good data: that would hide the import result.
+        if (!UT99Paths.hasLaunchableGameData(selectedRoot) && UT99Paths.hasUsableGameData(selectedRoot)) {
             lastImportMessage = t(
                     "Spieldaten sind teilweise vorhanden, aber Core.u, Engine.u, Botpack.u oder Maps/CityIntro.unr fehlen bzw. haben eine unpassende Groß-/Kleinschreibung.",
                     "Game data is partially present, but Core.u, Engine.u, Botpack.u or Maps/CityIntro.unr are missing or have incompatible letter casing.");
@@ -897,6 +898,7 @@ public class MainActivity extends Activity {
         File stagingData = createTargetSiblingStagingData(targetRoot);
         try {
             copyLegacyChildren(source, stagingData, targetRoot, stats);
+            rejectWrongVersion(stagingData);
             prepareForNewData(targetRoot);
             dropStagedUserFiles(targetRoot, stagingData);
             moveStagedInto(stagingData, targetRoot);
@@ -1023,6 +1025,7 @@ public class MainActivity extends Activity {
         File stagingData = createTargetSiblingStagingData(targetRoot);
         try {
             copyDocumentChildren(treeUri, sourceDocument, stagingData, stats);
+            rejectWrongVersion(stagingData);
             prepareForNewData(targetRoot);
             dropStagedUserFiles(targetRoot, stagingData);
             moveStagedInto(stagingData, targetRoot);
@@ -1163,6 +1166,7 @@ public class MainActivity extends Activity {
             }
 
             UT99Paths.normalizeInstalledDataRoot(stagingData);
+            rejectWrongVersion(stagingData);
             if (!UT99Paths.hasUsableGameData(stagingData)) {
                 throw new IOException("ZIP extracted to temporary target folder, but required UT99 files were not found. Extracted files=" + stats.files + ", bytes=" + stats.bytes);
             }
@@ -1325,6 +1329,15 @@ public class MainActivity extends Activity {
                 }
             }
             throw ex;
+        }
+    }
+
+    // The port only runs version 400 game code: refuse others before touching the install.
+    private void rejectWrongVersion(File stagingData) throws IOException {
+        if (UT99Paths.hasWrongVersionPackages(stagingData)) {
+            throw new IOException(t(
+                    "Das ist eine neuere UT99-Version (z. B. 436). Benötigt wird Version 400. Nichts wurde geändert.",
+                    "This is a newer UT99 version (such as 436). Version 400 is needed. Nothing was changed."));
         }
     }
 

@@ -309,6 +309,7 @@ void UNOpenGLESRenderDevice::InternalClassInitializer( UClass* Class )
 	new(Class, "UseBGRA",        RF_Public)UBoolProperty( CPP_PROPERTY(UseBGRA),        "Options", CPF_Config );
 	new(Class, "WidescreenFOV",  RF_Public)UBoolProperty( CPP_PROPERTY(WidescreenFOV),  "Options", CPF_Config );
 	new(Class, "TextureFiltering",RF_Public)UIntProperty ( CPP_PROPERTY(TextureFiltering),"Options", CPF_Config );
+	new(Class, "UseS3TC",        RF_Public)UBoolProperty( CPP_PROPERTY(UseS3TC),        "Options", CPF_Config );
 	unguardSlow;
 }
 
@@ -417,6 +418,10 @@ UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, I
 		MaxAnisotropy = (INT)Max;
 	}
 	debugf( NAME_Log, "Texture filtering %d, max anisotropy %d", TextureFiltering, MaxAnisotropy );
+
+	GConfig->GetBool( TEXT("NOpenGLESDrv.NOpenGLESRenderDevice"), TEXT("UseS3TC"), UseS3TC );
+	HasS3TC = Extensions && ( strstr( Extensions, "GL_EXT_texture_compression_dxt1" ) || strstr( Extensions, "GL_EXT_texture_compression_s3tc" ) );
+	SupportsTC = UseS3TC && HasS3TC;   // the engine then hands over a texture's compressed mips
 
 	WidescreenFOV = UT99AndroidReadWidescreenFOVConfigV159( WidescreenFOV );
 	UT99_ANDROID_GLES_LOGI_V28("UT99_ANDROID_V159_WIDESCREEN_FOV_INIT config=%d", WidescreenFOV ? 1 : 0);
@@ -545,6 +550,9 @@ void UNOpenGLESRenderDevice::Flush( UBOOL AllowPrecache )
 		TexAlloc.Empty();
 		BindMap.Empty();
 	}
+
+	// The video menu changes UseS3TC and then flushes.
+	SupportsTC = UseS3TC && HasS3TC;
 
 	// Upload everything on the next frame instead of when it first comes into view.
 	if( AllowPrecache )
@@ -1451,7 +1459,7 @@ void UNOpenGLESRenderDevice::UpdateTextureFilter( const FTextureInfo& Info, DWOR
 	}
 
 	// This is a light/fog map.
-	if( !Info.Palette )
+	if( !Info.Palette && Info.Format != TEXF_DXT1 )
 	{
 		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
 		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
@@ -1507,7 +1515,7 @@ void UNOpenGLESRenderDevice::SetTexture( INT TMU, FTextureInfo& Info, DWORD Poly
 
 	// Find in cache.
 	QWORD NewCacheID = Info.CacheID;
-	if( ( PolyFlags & PF_Masked ) && Info.Palette )
+	if( ( PolyFlags & PF_Masked ) && ( Info.Palette || Info.Format == TEXF_DXT1 ) )
 		NewCacheID |= MASKED_TEXTURE_TAG;
 	UBOOL RealtimeChanged = Info.bRealtimeChanged;
 	if( NewCacheID == Tex.CurrentCacheID && !RealtimeChanged )
@@ -1551,6 +1559,26 @@ void UNOpenGLESRenderDevice::UploadTexture( FTextureInfo& Info, UBOOL Masked, UB
 	if( !Info.Mips[0] )
 	{
 		debugf( NAME_Warning, "Encountered texture with invalid mips!" );
+		return;
+	}
+
+	// DXT1 goes to the GPU as it is. These textures still have a palette, so test this first.
+	if( Info.Format == TEXF_DXT1 )
+	{
+		if( !HasS3TC )
+			return;
+		const GLenum Internal = Masked ? 0x83F1 /*COMPRESSED_RGBA_S3TC_DXT1*/ : 0x83F0 /*COMPRESSED_RGB_S3TC_DXT1*/;
+		INT Levels = 0;
+		for( ; Levels < Info.NumMips; ++Levels )
+		{
+			FMipmapBase* Mip = Info.Mips[Levels];
+			if( !Mip || !Mip->DataPtr ) break;
+			const INT Size = ( ( Mip->USize + 3 ) / 4 ) * ( ( Mip->VSize + 3 ) / 4 ) * 8;
+			glCompressedTexImage2D( GL_TEXTURE_2D, Levels, Internal, Mip->USize, Mip->VSize, 0, Size, Mip->DataPtr );
+		}
+		// A chain that stops early would otherwise sample as black.
+		if( Levels > 0 )
+			glTexParameteri( GL_TEXTURE_2D, 0x813D /*TEXTURE_MAX_LEVEL*/, Levels - 1 );
 		return;
 	}
 

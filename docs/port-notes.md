@@ -59,3 +59,5 @@ Result: the delay is gone by ear and logcat shows `AUDIO_OUTPUT_FLAG_FAST accept
 - Map load preloads textures and sounds, and sounds are resampled on load. Expect a longer load and more memory use (not measured).
 - Missing or zero `Brightness` is set to 0.5.
 - Second launcher icon "UT99 Data" imports the game data again; `Save/` and existing `System/*.ini` are kept.
+- Video menu: S3TC Textures (`UseS3TC`, off by default) uploads a texture's DXT1 mips where its package has them. v400 data has almost none; add the packages that have them (they come with GOTY) to the v400 data.
+- Import refuses data whose `Core`, `Engine` or `Botpack` package is not v400, before touching the install.

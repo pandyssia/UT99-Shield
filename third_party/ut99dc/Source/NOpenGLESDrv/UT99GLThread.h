@@ -131,5 +131,11 @@ inline void ut99_glTexSubImage2D( GLenum target, GLint level, GLint x, GLint y, 
 #define glBufferData ut99_glBufferData
 #define glBufferSubData ut99_glBufferSubData
 #define glUniformMatrix4fv ut99_glUniformMatrix4fv
+inline void ut99_glCompressedTexImage2D( GLenum target, GLint level, GLenum internal, GLsizei w, GLsizei h, GLint border, GLsizei size, const void* p )
+{
+	const void* d = UT99GLCopy( p, size );
+	UT99GLCmd( [=]{ ::glCompressedTexImage2D( target, level, internal, w, h, border, size, d ); } );
+}
+#define glCompressedTexImage2D ut99_glCompressedTexImage2D
 #define glTexImage2D ut99_glTexImage2D
 #define glTexSubImage2D ut99_glTexSubImage2D

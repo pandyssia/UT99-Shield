@@ -35,6 +35,11 @@ var localized string FilterText;
 var localized string FilterHelp;
 var localized string FilterModes[6];
 
+// S3TC textures
+var UWindowCheckbox S3TCCheck;
+var localized string S3TCText;
+var localized string S3TCHelp;
+
 """, after=False)
     t = edit(t, "\t// Brightness\n\tBrightnessSlider = ", """\t// Texture Filtering (read by the OpenGL ES driver on FLUSH)
 \tFilterCombo = UWindowComboControl(CreateControl(class'UWindowComboControl', CenterPos, ControlOffset, CenterWidth, 1));
@@ -50,23 +55,47 @@ var localized string FilterModes[6];
 \tFilterCombo.AddItem(FilterModes[5], "16");
 \tControlOffset += 25;
 
+\t// S3TC textures (also applied by the driver on FLUSH)
+\tS3TCCheck = UWindowCheckbox(CreateControl(class'UWindowCheckbox', CenterPos, ControlOffset, CenterWidth, 1));
+\tS3TCCheck.SetText(S3TCText);
+\tS3TCCheck.SetHelpText(S3TCHelp);
+\tS3TCCheck.SetFont(F_Normal);
+\tS3TCCheck.Align = TA_Left;
+\tControlOffset += 25;
+
 """, after=False)
     t = edit(t, "\tBrightness = int(float(", """\tParseString = GetPlayerOwner().ConsoleCommand("get ini:Engine.Engine.GameRenderDevice TextureFiltering");
 \tP = FilterCombo.FindItemIndex2(ParseString);
 \tif(P < 0)
 \t\tP = 1;
 \tFilterCombo.SetSelectedIndex(P);
+\tS3TCCheck.bChecked = bool(GetPlayerOwner().ConsoleCommand("get ini:Engine.Engine.GameRenderDevice UseS3TC"));
 """, after=False)
     t = edit(t, "\tBrightnessSlider.SetSize(CenterWidth, 1);", """\tFilterCombo.SetSize(CenterWidth, 1);
 \tFilterCombo.WinLeft = CenterPos;
 \tFilterCombo.EditBoxWidth = 100;
 
+\tS3TCCheck.SetSize(CenterWidth-100+16, 1);
+\tS3TCCheck.WinLeft = CenterPos;
+
 """, after=False)
     t = edit(t, "\t\tcase BrightnessSlider:\n", """\t\tcase FilterCombo:
 \t\t\tFilterChanged();
 \t\t\tbreak;
+\t\tcase S3TCCheck:
+\t\t\tS3TCChanged();
+\t\t\tbreak;
 """, after=False)
-    t = edit(t, "function BrightnessChanged()", """function FilterChanged()
+    t = edit(t, "function BrightnessChanged()", """function S3TCChanged()
+{
+\tif(bInitialized)
+\t{
+\t\tGetPlayerOwner().ConsoleCommand("set ini:Engine.Engine.GameRenderDevice UseS3TC "$S3TCCheck.bChecked);
+\t\tGetPlayerOwner().ConsoleCommand("FLUSH");
+\t}
+}
+
+function FilterChanged()
 {
 \tif(bInitialized)
 \t{
@@ -76,7 +105,9 @@ var localized string FilterModes[6];
 }
 
 """, after=False)
-    return edit(t, '     BrightnessText="Brightness"\n', '''     FilterText="Texture Filtering"
+    return edit(t, '     BrightnessText="Brightness"\n', '''     S3TCText="S3TC Textures"
+     S3TCHelp="Use the high resolution compressed textures where a texture file includes them. Unchecked uses the standard textures."
+     FilterText="Texture Filtering"
      FilterHelp="Smoothing of textures. The anisotropic modes keep floors and walls sharp at shallow angles and include trilinear filtering."
      FilterModes(0)="Bilinear"
      FilterModes(1)="Trilinear"

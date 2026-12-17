@@ -299,6 +299,18 @@ final class UT99Paths {
                 && isSupportedV400Package(new File(system, "Botpack.u"));
     }
 
+    // True if the folder brings core packages of another game version (for example 436).
+    static boolean hasWrongVersionPackages(File root) {
+        String[] core = {"Core.u", "Engine.u", "Botpack.u"};
+        File system = findCaseVariant(root, "System");
+        if (system == null) return false;
+        for (String name : core) {
+            File file = findCaseVariant(system, name);
+            if (file != null && file.isFile() && !isSupportedV400Package(file)) return true;
+        }
+        return false;
+    }
+
     private static boolean isSupportedV400Package(File file) {
         if (file == null || !file.isFile() || file.length() < 8) {
             return false;

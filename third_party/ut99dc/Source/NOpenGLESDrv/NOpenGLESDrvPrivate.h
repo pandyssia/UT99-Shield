@@ -74,6 +74,8 @@ class DLL_EXPORT UNOpenGLESRenderDevice : public URenderDevice
 	UBOOL WidescreenFOV;
 	INT TextureFiltering;   // 0 trilinear (default), 1 bilinear, 2/4/8/16 anisotropic
 	INT MaxAnisotropy;      // 1 if the extension is missing
+	UBOOL UseS3TC;          // use the compressed versions that some textures carry
+	UBOOL HasS3TC;          // GL_EXT_texture_compression_dxt1 or _s3tc
 
 	// All currently cached textures.
 	struct FCachedTexture
