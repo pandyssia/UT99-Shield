@@ -70,11 +70,11 @@ static INT UT99AndroidProp( const char* Name, INT Default )
 
 static void UT99AndroidWaitForQueueSpacePerfA()
 {
-	// UT99-Shield: keep at most (queue+1) buffers queued. Default queue=1; tune with
+	// UT99-Shield: keep at most (queue+1) buffers queued. Default queue=2; tune with
 	// `adb shell setprop debug.ut99.audio_queue N` (restart the game).
 	static INT QueueBuffers = -1;
 	if( QueueBuffers < 0 )
-		QueueBuffers = Clamp( UT99AndroidProp( "debug.ut99.audio_queue", 1 ), 1, 4 );
+		QueueBuffers = Clamp( UT99AndroidProp( "debug.ut99.audio_queue", 2 ), 1, 4 );
 	const Uint32 Target = (Uint32)(BufferSize * QueueBuffers);
 	const INT BytesPerFrame = ((AudioFormat & AUDIO_STEREO) ? 2 : 1) * (INT)sizeof(SWORD);
 	const INT BytesPerMs = Max( 1, (AudioRate * BytesPerFrame) / 1000 );

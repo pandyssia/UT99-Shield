@@ -221,6 +221,11 @@ void UGenericAudioSubsystem::SetViewport( UViewport* InViewport )
 			SetVolumes();			
 		}
 	}
+
+	// Called after every map load: load its sounds now instead of when each is first heard.
+	if( Viewport )
+		for( TObjectIterator<USound> SoundIt; SoundIt; ++SoundIt )
+			RegisterSound( *SoundIt );
 	unguard;
 }
 
@@ -242,7 +247,6 @@ void UGenericAudioSubsystem::RegisterSound( USound* Sound )
 
 		// Load the data.
 		Sound->Data.Load();
-		debugf( NAME_DevSound, TEXT("Register sound: %s (%i)"), Sound->GetPathName(), Sound->Data.Num() );
 		check(Sound->Data.Num()>0);
 
 		// Register the sound.

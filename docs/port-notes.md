@@ -44,9 +44,18 @@ Fix (`Audio/Src/AudioCoreLinux.cpp`, `AudioMixer.cpp`): 48,000 Hz, 512-sample bu
 |---|---|---|
 | `debug.ut99.audio_rate` | 48000 | 22050 restores the old rate |
 | `debug.ut99.audio_samples` | 512 | 128 to 2048, power of two; raise if it crackles |
-| `debug.ut99.audio_queue` | 1 | 1 to 4 |
+| `debug.ut99.audio_queue` | 2 | 1 to 4 |
+| `debug.ut99.log` | 0 | 1 writes the engine log file; crashes are logged either way |
 
 Result: the delay is gone by ear and logcat shows `AUDIO_OUTPUT_FLAG_FAST accepted`. Main menu CPU at 48 kHz: about 1.7% of a core for the mixer (including libxmp music, which follows the output rate), about 4% for all audio threads. Heavy in-fight sound load was not measured.
 
 ## NEON vertex lighting
 `FLightManager::LightBatch` (`Render/Src/UnLight.cpp`) lights four mesh vertices at a time, for both mesh paths (`UnMeshRnLOD.h` for bots, `UnMeshRn.cpp` for classic meshes). Fog and projection stay scalar, as do unlit meshes and leftover vertices. It matched the scalar result on the device; the speed gain is negligible. Off switch: `debug.ut99.noneon=1`.
+
+## After 1.0 (not yet tested on the tablet)
+
+- Video menu: Texture Filtering (bilinear, trilinear, anisotropic 2x to 16x); `TextureFiltering` in `AndroidUT99.ini`. Each anisotropy step costs fill time (see `AGENTS.md`).
+- Tools menu: Show Log removed. `UMenu.u` is rebuilt with `tools/build_umenu.py` (needs a Windows UT99 install for UCC).
+- Map load preloads textures and sounds, and sounds are resampled on load. Expect a longer load and more memory use (not measured).
+- Missing or zero `Brightness` is set to 0.5.
+- Second launcher icon "UT99 Data" imports the game data again; `Save/` and existing `System/*.ini` are kept.

@@ -308,6 +308,7 @@ void UNOpenGLESRenderDevice::InternalClassInitializer( UClass* Class )
 	new(Class, "UseVAO",         RF_Public)UBoolProperty( CPP_PROPERTY(UseVAO),         "Options", CPF_Config );
 	new(Class, "UseBGRA",        RF_Public)UBoolProperty( CPP_PROPERTY(UseBGRA),        "Options", CPF_Config );
 	new(Class, "WidescreenFOV",  RF_Public)UBoolProperty( CPP_PROPERTY(WidescreenFOV),  "Options", CPF_Config );
+	new(Class, "TextureFiltering",RF_Public)UIntProperty ( CPP_PROPERTY(TextureFiltering),"Options", CPF_Config );
 	unguardSlow;
 }
 
@@ -404,6 +405,18 @@ UBOOL UNOpenGLESRenderDevice::Init( UViewport* InViewport, INT NewX, INT NewY, I
 		glBufferData( GL_ELEMENT_ARRAY_BUFFER, RingIdxSize, NULL, GL_STREAM_DRAW );
 	}
 	UT99GLInit( UseRing );
+
+	// The video menu changes TextureFiltering with "set" and then FLUSH.
+	GConfig->GetInt( TEXT("NOpenGLESDrv.NOpenGLESRenderDevice"), TEXT("TextureFiltering"), TextureFiltering );
+	MaxAnisotropy = 1;
+	const char* Extensions = (const char*)glGetString( GL_EXTENSIONS );
+	if( Extensions && strstr( Extensions, "GL_EXT_texture_filter_anisotropic" ) )
+	{
+		GLfloat Max = 1.f;
+		glGetFloatv( 0x84FF /*GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT*/, &Max );
+		MaxAnisotropy = (INT)Max;
+	}
+	debugf( NAME_Log, "Texture filtering %d, max anisotropy %d", TextureFiltering, MaxAnisotropy );
 
 	WidescreenFOV = UT99AndroidReadWidescreenFOVConfigV159( WidescreenFOV );
 	UT99_ANDROID_GLES_LOGI_V28("UT99_ANDROID_V159_WIDESCREEN_FOV_INIT config=%d", WidescreenFOV ? 1 : 0);
@@ -533,6 +546,10 @@ void UNOpenGLESRenderDevice::Flush( UBOOL AllowPrecache )
 		BindMap.Empty();
 	}
 
+	// Upload everything on the next frame instead of when it first comes into view.
+	if( AllowPrecache )
+		PrecacheOnFlip = 1;
+
 	unguard;
 }
 
@@ -634,12 +651,6 @@ void UNOpenGLESRenderDevice::Lock( FPlane FlashScale, FPlane FlashFog, FPlane Sc
 void UNOpenGLESRenderDevice::Unlock( UBOOL Blit )
 {
 	guard(UNOpenGLESRenderDevice::Unlock);
-
-	static INT UnlockCount = 0;
-	if( (++UnlockCount % 60) == 0 )
-	{
-		debugf( NAME_Log, TEXT("NOpenGLESDrv: Unlock %d (Blit=%d)"), UnlockCount, Blit );
-	}
 
 	FlushTriangles();
 
@@ -1427,12 +1438,16 @@ void UNOpenGLESRenderDevice::UpdateTextureFilter( const FTextureInfo& Info, DWOR
 	else
 	{
 #ifdef PLATFORM_ANDROID
-		const GLint MipFilter = GUT99AndroidTrilinearPerfA ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
+		const UBOOL Trilinear = TextureFiltering >= 2 || ( TextureFiltering != 1 && GUT99AndroidTrilinearPerfA );
+		const GLint MipFilter = Trilinear ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
 #else
 		const GLint MipFilter = GL_LINEAR_MIPMAP_LINEAR;
 #endif
 		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, ( Info.NumMips > 1 ) ? MipFilter : GL_LINEAR );
 		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+		// World and skin textures only: light and fog maps have no mips.
+		if( MaxAnisotropy > 1 && Info.NumMips > 1 )
+			glTexParameteri( GL_TEXTURE_2D, 0x84FE /*GL_TEXTURE_MAX_ANISOTROPY_EXT*/, Clamp( TextureFiltering, 1, MaxAnisotropy ) );
 	}
 
 	// This is a light/fog map.
@@ -1441,6 +1456,19 @@ void UNOpenGLESRenderDevice::UpdateTextureFilter( const FTextureInfo& Info, DWOR
 		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
 		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
 	}
+
+	unguard;
+}
+
+void UNOpenGLESRenderDevice::PrecacheTexture( FTextureInfo& Info, DWORD PolyFlags )
+{
+	guard(UNOpenGLESRenderDevice::PrecacheTexture);
+
+	// Upload on this thread: queuing a whole level for the render thread would copy all of it first.
+	UT99GLAcquire();
+	const DWORD SavedShaderFlags = CurrentShaderFlags;
+	SetTexture( 0, Info, PolyFlags, 0.f );
+	CurrentShaderFlags = SavedShaderFlags;
 
 	unguard;
 }

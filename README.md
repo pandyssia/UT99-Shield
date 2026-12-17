@@ -19,7 +19,7 @@ Differences from upstream:
 | OpenGL calls run on a second thread, at most one frame behind | `debug.ut99.renderthread` (0 off, 1 record on the game thread, 2 threaded) | 2 |
 | Vertices and indices stream through a ring buffer | `debug.ut99.noring=1` turns it off, and the render thread with it | on |
 | NEON vertex lighting ([notes](docs/port-notes.md#neon-vertex-lighting)) | `debug.ut99.noneon=1` turns it off | on |
-| Low-latency 48 kHz audio ([notes](docs/port-notes.md#audio-latency)) | `debug.ut99.audio_rate`, `audio_samples`, `audio_queue` | 48000, 512, 1 |
+| Low-latency 48 kHz audio ([notes](docs/port-notes.md#audio-latency)) | `debug.ut99.audio_rate`, `audio_samples`, `audio_queue` | 48000, 512, 2 |
 | Widescreen config and FOV math cached per frame instead of per triangle | none | on |
 | armeabi-v7a only, built for Cortex-A15 (`-mcpu=cortex-a15 -mfpu=neon-vfpv4`) | CMake `UT99_SHIELD_K1_TUNE` | ON |
 | `clock()`/`unclock()` engine timers compiled out (`stat` timings read 0) | CMake `UT99_DISABLE_CLOCK` | ON |

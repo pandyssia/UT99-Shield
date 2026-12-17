@@ -47,6 +47,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Second icon: import the game data again. Saves and .ini files are kept. -->
+        <activity-alias
+            android:name="com.ast.ut99.DataActivity"
+            android:targetActivity="com.ast.ut99.MainActivity"
+            android:exported="true"
+            android:label="UT99 Data">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <activity
             android:name="com.ast.ut99.GameActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"

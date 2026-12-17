@@ -595,6 +595,7 @@ final class UT99Paths {
             writeUtf8(userIni, buildAndroidUserIni());
             created = true;
         }
+        ensureAndroidBrightness(mainIni);
         ensureAndroidEnglishLanguageConfig(system);
         ensureAndroidLeanMenuConfig(system);
         ensureAndroidControllerBindingConfig(system); // UT99_ANDROID_CONTROLLER_BINDING_FIX_V117
@@ -806,6 +807,32 @@ final class UT99Paths {
     }
 
 
+    // Without the key the engine reads 0, below the slider's minimum, and then saves that.
+    private static void ensureAndroidBrightness(File ini) throws IOException {
+        String text = readBytePreservingText(ini);
+        String updated = text.replaceAll("(?m)^Brightness=0(\\.0*)?(?=\\r?$)", "Brightness=0.500000");
+        if (!updated.matches("(?s).*(^|\n)Brightness=.*")) {
+            updated += "\n[NSDLDrv.NSDLClient]\nBrightness=0.500000\n";
+        }
+        if (!updated.equals(text)) {
+            writeBytePreservingText(ini, updated);
+        }
+    }
+
+    // After an import, System holds the stock menu packages again.
+    static void forgetSystemPatches(Context context, File root) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().remove(KEY_SYSTEM_PATCH_FAST_ROOT).apply();
+        new File(new File(root, "System"), BUNDLED_SYSTEM_PATCH_MARKER).delete();
+    }
+
+    // Files in System/ that an import must not replace: settings, and the note that
+    // the controller bindings were already migrated (without it they are rewritten).
+    static boolean isUserSystemFile(String name) {
+        return name.toLowerCase(java.util.Locale.ROOT).endsWith(".ini")
+                || name.equalsIgnoreCase(ANDROID_CONTROLLER_FAST_MARKER);
+    }
+
     private static void ensureAndroidVisualGameplayConfig(File systemDir) throws IOException {
         if (systemDir == null) return;
 
@@ -828,7 +855,10 @@ final class UT99Paths {
             File ini = new File(systemDir, name);
             if (!ini.isFile() || ini.length() == 0L) continue;
             String text = readBytePreservingText(ini);
-            if (text.indexOf("UT99_ANDROID_V138_VISUAL_GAMEPLAY_DEFAULTS") < 0) {
+            // The game drops comments when it saves, so also check for a key from the block:
+            // appending it again would override the user's saved settings.
+            if (text.indexOf("UT99_ANDROID_V138_VISUAL_GAMEPLAY_DEFAULTS") < 0
+                    && text.indexOf("HighDetailActors=") < 0) {
                 writeBytePreservingText(ini, text + visualBlock);
             }
         }
@@ -1029,7 +1059,8 @@ final class UT99Paths {
             File ini = new File(systemDir, name);
             if (!ini.isFile() || ini.length() == 0L) continue;
             String text = readBytePreservingText(ini);
-            if (text.indexOf("UT99_ANDROID_V135_LEAN_MENU_NO_LAN_AUTOSCAN") < 0) {
+            if (text.indexOf("UT99_ANDROID_V135_LEAN_MENU_NO_LAN_AUTOSCAN") < 0
+                    && text.indexOf("[UBrowserLAN]") < 0) {
                 writeBytePreservingText(ini, text + leanBlock);
             }
         }
@@ -1150,6 +1181,7 @@ final class UT99Paths {
                 "[NSDLDrv.NSDLClient]\n" +
                 "DefaultDisplay=0\n" +
                 "ScreenFlashes=True\n" +
+                "Brightness=0.500000\n" +
                 "NoDynamicLights=False\n" +
                 "StartupFullscreen=True\n" +
                 "UseJoystick=True\n" +

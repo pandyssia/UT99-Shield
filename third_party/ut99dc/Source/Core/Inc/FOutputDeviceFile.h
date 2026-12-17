@@ -6,6 +6,23 @@
 		* Created by Tim Sweeney
 =============================================================================*/
 
+#if defined(__ANDROID__) || defined(PLATFORM_ANDROID)
+#include <sys/system_properties.h>
+// UT99-Shield: the log file is off unless `adb shell setprop debug.ut99.log 1` (restart the game).
+// Critical errors are always written.
+inline UBOOL UT99LogFileEnabled()
+{
+	static INT Enabled = -1;
+	if( Enabled < 0 )
+	{
+		char Value[PROP_VALUE_MAX] = "";
+		__system_property_get( "debug.ut99.log", Value );
+		Enabled = Value[0] == '1';
+	}
+	return Enabled;
+}
+#endif
+
 //
 // ANSI file output device.
 //
@@ -35,7 +52,11 @@ public:
 		{
 			if( !FName::SafeSuppressed(Event) )
 			{
-				if( !LogAr && !Dead )
+				UBOOL WriteFile = 1;
+#if defined(__ANDROID__) || defined(PLATFORM_ANDROID)
+				WriteFile = UT99LogFileEnabled() || Event==NAME_Critical || GIsCriticalError;
+#endif
+				if( WriteFile && !LogAr && !Dead )
 				{
 					// Make log filename.
 					if( !Filename[0] )
@@ -63,7 +84,7 @@ public:
 					}
 					else Dead = 1;
 				}
-				if( LogAr && Event!=NAME_Title )
+				if( WriteFile && LogAr && Event!=NAME_Title )
 				{
 #if FORCE_ANSI_LOG && UNICODE
 					TCHAR Ch[1024];

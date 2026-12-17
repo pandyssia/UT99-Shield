@@ -11,3 +11,7 @@ third_party/SDL2/
 third_party/*.zip
 platform-tools/
 UT99-Shield-apk.zip
+
+# Local game install and downloaded builds: never commit
+Windows UT99 Install/
+*.apk

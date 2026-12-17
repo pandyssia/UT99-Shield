@@ -1,6 +1,7 @@
 package com.ast.ut99;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
@@ -132,7 +133,11 @@ public class MainActivity extends Activity {
         UT99Paths.ensureSkeleton(UT99Paths.installRoot(this));
         UT99Paths.normalizeInstalledDataRoot(selectedRoot);
 
-        if (UT99Paths.hasLaunchableGameData(selectedRoot)) {
+        // The "UT99 Data" icon opens this screen to import the game data again.
+        boolean dataScreen = getIntent() != null && getIntent().getComponent() != null
+                && getIntent().getComponent().getClassName().endsWith(".DataActivity");
+
+        if (!dataScreen && UT99Paths.hasLaunchableGameData(selectedRoot)) {
             UT99Paths.rememberDataRoot(this, selectedRoot);
             android.util.Log.i("UT99Installer", "data check OK root=" + selectedRoot.getAbsolutePath());
             launchGame(selectedRoot);
@@ -319,8 +324,10 @@ public class MainActivity extends Activity {
         TextView message = new TextView(this);
         if (hasLaunchData) {
             message.setText(t(
-                    "Spieldaten gefunden unter:\n" + selectedRoot.getAbsolutePath() + extra,
-                    "Game data found at:\n" + selectedRoot.getAbsolutePath() + extra));
+                    "Spieldaten gefunden unter:\n" + selectedRoot.getAbsolutePath()
+                            + "\n\nEin neuer Import ersetzt die Spieldaten. Spielstände und .ini-Einstellungen bleiben erhalten." + extra,
+                    "Game data found at:\n" + selectedRoot.getAbsolutePath()
+                            + "\n\nImporting again replaces the game data. Saves and .ini settings are kept." + extra));
         } else if (ouyaMode) {
             message.setText(t(
                     "Es wurde kein vollständiger UT99-Datenordner gefunden.\n\n" +
@@ -890,6 +897,8 @@ public class MainActivity extends Activity {
         File stagingData = createTargetSiblingStagingData(targetRoot);
         try {
             copyLegacyChildren(source, stagingData, targetRoot, stats);
+            prepareForNewData(targetRoot);
+            dropStagedUserFiles(targetRoot, stagingData);
             moveStagedInto(stagingData, targetRoot);
         } finally {
             deleteRecursive(stagingData.getParentFile());
@@ -1014,6 +1023,8 @@ public class MainActivity extends Activity {
         File stagingData = createTargetSiblingStagingData(targetRoot);
         try {
             copyDocumentChildren(treeUri, sourceDocument, stagingData, stats);
+            prepareForNewData(targetRoot);
+            dropStagedUserFiles(targetRoot, stagingData);
             moveStagedInto(stagingData, targetRoot);
         } finally {
             deleteRecursive(stagingData.getParentFile());
@@ -1271,6 +1282,7 @@ public class MainActivity extends Activity {
         if (parent == null) throw new IOException("Install target has no parent folder.");
         if (!parent.exists() && !parent.mkdirs()) throw new IOException("Cannot create " + parent.getAbsolutePath());
 
+        prepareForNewData(targetRoot);
         File backup = null;
         boolean backupActive = false;
         try {
@@ -1316,8 +1328,20 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Settings written by the game and the launcher. Together with Save/ they belong to the user.
-    private static final String[] USER_INI_FILES = {"AndroidUT99.ini", "AndroidUser.ini", "User.ini"};
+    // The game must not run, or later save its settings, while its files are being replaced.
+    private void prepareForNewData(File targetRoot) {
+        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        java.util.List<ActivityManager.RunningAppProcessInfo> processes =
+                manager != null ? manager.getRunningAppProcesses() : null;
+        if (processes != null) {
+            for (ActivityManager.RunningAppProcessInfo process : processes) {
+                if (process.processName.endsWith(":game")) android.os.Process.killProcess(process.pid);
+            }
+        }
+        UT99Paths.forgetSystemPatches(this, targetRoot);
+    }
+
+    // Save/ and the existing .ini files belong to the user: no import replaces them.
 
     private File childIgnoreCase(File dir, String name) {
         File[] children = dir.listFiles();
@@ -1338,9 +1362,12 @@ public class MainActivity extends Activity {
         }
         File oldSystem = childIgnoreCase(oldRoot, "System");
         File newSystem = childIgnoreCase(newRoot, "System");
-        for (String name : USER_INI_FILES) {
-            File oldIni = childIgnoreCase(oldSystem, name);
-            if (oldIni.isFile()) copyLegacyFile(oldIni, childIgnoreCase(newSystem, name), new InstallStats());
+        File[] oldFiles = oldSystem.listFiles();
+        if (oldFiles == null) return;
+        for (File file : oldFiles) {
+            if (file.isFile() && UT99Paths.isUserSystemFile(file.getName())) {
+                copyLegacyFile(file, childIgnoreCase(newSystem, file.getName()), new InstallStats());
+            }
         }
     }
 
@@ -1356,8 +1383,13 @@ public class MainActivity extends Activity {
         }
         File stagedSystem = childIgnoreCase(stagingData, "System");
         File targetSystem = childIgnoreCase(targetRoot, "System");
-        for (String name : USER_INI_FILES) {
-            if (childIgnoreCase(targetSystem, name).exists()) deleteRecursive(childIgnoreCase(stagedSystem, name));
+        File[] stagedFiles = stagedSystem.listFiles();
+        if (stagedFiles == null) return;
+        for (File file : stagedFiles) {
+            if (UT99Paths.isUserSystemFile(file.getName())
+                    && childIgnoreCase(targetSystem, file.getName()).exists()) {
+                deleteRecursive(file);
+            }
         }
     }
 

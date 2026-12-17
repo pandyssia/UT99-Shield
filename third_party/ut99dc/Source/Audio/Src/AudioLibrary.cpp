@@ -171,7 +171,22 @@ Sample* LoadSample( MemChunk* LoadChunk, const TCHAR* SampleName )
 	ReadMem(Type, 1, 4, LoadChunk);
 	SeekMem(LoadChunk, 0, MEM_SEEK_ABS);
 	if (!appMemcmp( Type, "WAVE", 4 ))
-		return LoadWAV(lSample, LoadChunk);	
+	{
+		Sample* Loaded = LoadWAV(lSample, LoadChunk);
+
+		// Resample now: the mixer would otherwise do it at first play, under the audio lock.
+		if( Loaded && Loaded->Data && AudioRate > 0 && (INT)Loaded->SamplesPerSec != AudioRate )
+		{
+			Voice Temp;
+			appMemset( &Temp, 0, sizeof(Temp) );
+			Temp.pSample = Loaded;
+			if( Loaded->Type & SAMPLE_16BIT )
+				ConvertVoice16( &Temp );
+			else
+				ConvertVoice8( &Temp );
+		}
+		return Loaded;
+	}
 
 	return NULL;
 }

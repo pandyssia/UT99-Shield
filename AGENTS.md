@@ -38,7 +38,7 @@ Other docs, open only when needed: `docs/port-notes.md` (changes made, measureme
 - Downloading the artifact needs the owner's GitHub sign-in: ask them to place `UT99-Shield-apk.zip` in the repo root. Extract it into a new folder outside the repo, then `adb install -r`.
 - `adb` is at `platform-tools/adb.exe` (local, not in git). In Git Bash, set `MSYS_NO_PATHCONV=1` for device paths.
 - Package `com.ast.ut99`; the game runs in process `com.ast.ut99:game`.
-- Engine log on the device: `/sdcard/Android/data/com.ast.ut99/files/UT99/System/UT99Android.log`.
+- Engine log on the device: `/sdcard/Android/data/com.ast.ut99/files/UT99/System/UT99Android.log`. Off by default except critical errors; `setprop debug.ut99.log 1` to enable.
 - Runtime switches are `debug.ut99.*` system properties (`docs/port-notes.md`). Restart the game after `setprop`.
 
 ### Source conventions

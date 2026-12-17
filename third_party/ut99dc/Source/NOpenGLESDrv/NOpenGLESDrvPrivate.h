@@ -72,6 +72,8 @@ class DLL_EXPORT UNOpenGLESRenderDevice : public URenderDevice
 	GLuint RingVBO, RingIBO;
 	DWORD RingVtxSize, RingVtxOff, RingIdxSize, RingIdxOff;
 	UBOOL WidescreenFOV;
+	INT TextureFiltering;   // 0 trilinear (default), 1 bilinear, 2/4/8/16 anisotropic
+	INT MaxAnisotropy;      // 1 if the extension is missing
 
 	// All currently cached textures.
 	struct FCachedTexture
@@ -174,6 +176,7 @@ class DLL_EXPORT UNOpenGLESRenderDevice : public URenderDevice
 	virtual void PopHit( INT Count, UBOOL bForce ) override;
 	virtual void ReadPixels( FColor* Pixels ) override;
 	virtual void ClearZ( FSceneNode* Frame ) override;
+	virtual void PrecacheTexture( FTextureInfo& Info, DWORD PolyFlags ) override;
 
 	// UNOpenGLESRenderDevice interface.
 	void UpdateUniforms();
