@@ -20,6 +20,7 @@ Other docs, open only when needed: `docs/port-notes.md` (changes made, measureme
 | Window, input, swap | `NSDLDrv/Src/NSDLViewport.cpp` |
 | Render-thread hooks | `Core/Inc/UT99Hooks.h` |
 | Audio | `Audio/Src/` |
+| Menus (`UMenu.u`) | `tools/build_umenu.py`; never edit the binary by hand (`docs/port-notes.md`) |
 | Native build and tuning options | `app/src/main/cpp/CMakeLists.txt` |
 | Android launcher and data import | `app/src/main/java/com/ast/ut99/` |
 
@@ -46,7 +47,9 @@ Other docs, open only when needed: `docs/port-notes.md` (changes made, measureme
 - `clock()`/`unclock()` engine timers are compiled out (`UT99_DISABLE_CLOCK`), so `stat` timings read 0.
 - The K1-tuned build uses VFPv4 and IDIV; `-DUT99_SHIELD_K1_TUNE=OFF` is needed for older CPUs.
 - `tools/k1_lint.py` also reports hits in vendored headers under `third_party/SDL2`; ignore those.
-- No game data goes in the repo.
+- No game data goes in the repo. A local Windows install is git-ignored; never `git add -A`.
+- The game writes its `.ini` files without comments, so launcher code must not use a comment as its "already applied" marker.
+- Game code is v400 (package version 68). Version 436 system packages must not replace it.
 
 ---
 

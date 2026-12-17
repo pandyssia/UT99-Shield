@@ -1,4 +1,4 @@
-# Port notes: performance, audio, NEON
+# Port notes
 
 What this fork changed, what was measured and what is open. How to work on the repo: `AGENTS.md` section 0.
 
@@ -32,13 +32,15 @@ The `UseVAO` ini option is ignored (the old path was broken).
 - With the render thread, p99 rose from 26.5 to 32.7 ms and frames over 33 ms from 0.27% to 0.83%. Cause unknown (CPU clock scaling is an untested guess).
 - Not locked at 60 fps in every fight. The thread can add one frame of input delay.
 - Changing resolution with the render thread on is untested.
-- The profiler-free build (`49b9b67` and later) has not been run on the device.
+- The map-load preload has not been measured: no figures for load time, memory or how much stutter it removes.
 - Ideas, not planned: cap actor lights, stronger mesh LOD, throttle bot sight checks and pathfinding.
 
-## Audio latency
+## Audio
+
+### Latency
 Cause: a 22,050 Hz stream on a 48,000 Hz device was denied Android's FAST track, plus up to three queued 46 ms buffers.
 
-Fix (`Audio/Src/AudioCoreLinux.cpp`, `AudioMixer.cpp`): 48,000 Hz, 512-sample buffers, one extra buffer queued, time-critical mixer thread, linear-interpolation resampling. The ini `OutputRate` and `Latency` are ignored on Android.
+Fix (`Audio/Src/AudioCoreLinux.cpp`, `AudioMixer.cpp`): 48,000 Hz, 512-sample buffers, two extra buffers queued (one until skips showed up after 1.0), time-critical mixer thread, linear-interpolation resampling. Sounds are resampled when loaded, not at first play in the mixer. The ini `OutputRate` and `Latency` are ignored on Android.
 
 | Property | Default | Range |
 |---|---|---|
@@ -52,12 +54,27 @@ Result: the delay is gone by ear and logcat shows `AUDIO_OUTPUT_FLAG_FAST accept
 ## NEON vertex lighting
 `FLightManager::LightBatch` (`Render/Src/UnLight.cpp`) lights four mesh vertices at a time, for both mesh paths (`UnMeshRnLOD.h` for bots, `UnMeshRn.cpp` for classic meshes). Fog and projection stay scalar, as do unlit meshes and leftover vertices. It matched the scalar result on the device; the speed gain is negligible. Off switch: `debug.ut99.noneon=1`.
 
-## After 1.0 (not yet tested on the tablet)
+## Features added after 1.0
 
-- Video menu: Texture Filtering (bilinear, trilinear, anisotropic 2x to 16x); `TextureFiltering` in `AndroidUT99.ini`. Each anisotropy step costs fill time (see `AGENTS.md`).
-- Tools menu: Show Log removed. `UMenu.u` is rebuilt with `tools/build_umenu.py` (needs a Windows UT99 install for UCC).
-- Map load preloads textures and sounds, and sounds are resampled on load. Expect a longer load and more memory use (not measured).
-- Missing or zero `Brightness` is set to 0.5.
-- Second launcher icon "UT99 Data" imports the game data again; `Save/` and existing `System/*.ini` are kept.
-- Video menu: S3TC Textures (`UseS3TC`, off by default) uploads a texture's DXT1 mips where its package has them. v400 data has almost none; add the packages that have them (they come with GOTY) to the v400 data.
-- Import refuses data whose `Core`, `Engine` or `Botpack` package is not v400, before touching the install.
+The owner reported the build working on the tablet (`c4af923`); the items were not checked one by one, and nothing here was measured.
+
+| Feature | Where | Notes |
+|---|---|---|
+| Texture filtering menu (`TextureFiltering`: 0 trilinear, 1 bilinear, 2 to 16 anisotropic) | `UpdateTextureFilter`, video menu | Each anisotropy step costs fill time (`AGENTS.md`). `UseTrilinear` still applies at 0. |
+| S3TC menu (`UseS3TC`, off by default) | `UploadTexture`, video menu | DXT1 only. Textures with no standard version upload either way. v400 data has almost no S3TC textures. |
+| Preload at map load | `Flush` and `PrecacheTexture` (driver), `SetViewport` (audio) | Uploads on the game thread. |
+| No menu on a stray touch in a match | `NSDLViewport.cpp`, finger down | A tap still opens it on the intro flyby. With touch controls off, a tap no longer opens it in a match. |
+| Engine log off by default | `Core/Inc/FOutputDeviceFile.h` | `debug.ut99.log`, above. |
+| Brightness default 0.5 | `UT99Paths.java` | Also replaces a saved 0. |
+| "UT99 Data" launcher icon | manifest alias, `MainActivity.java` | Keeps `Save/` and `System/*.ini`. |
+| Version check on import | `UT99Paths.hasWrongVersionPackages` | Refuses non-v400 `Core`, `Engine`, `Botpack` before touching the install. |
+| "Show Log" removed | `UMenu.u` | |
+
+### Rebuilding `UMenu.u`
+The menu changes live in `tools/build_umenu.py`, which exports upstream's scripts, edits and recompiles them. It needs a Windows UT99 install for `UCC.exe`:
+
+```text
+python tools/build_umenu.py --install "<UT99 folder>" --work <new folder outside the repo>
+```
+
+It compiles with the newer UCC and stamps the package as version 68.
