@@ -5358,7 +5358,9 @@ while( SDL_PollEvent( &Ev ) )
                 GUT99AndroidSuppressNextTouchClickV37 = 1;
                 UT99_ANDROID_SDL_LOGI( "v32 touch down -> mouse x=%d y=%d viewport=%dx%d", MouseX, MouseY, SizeX, SizeY );
                 UT99_ANDROID_SDL_LOGI( "v33 uwindow mouse fields x=%.1f y=%.1f available=%d show=%d", WindowsMouseX, WindowsMouseY, bWindowsMouseAvailable ? 1 : 0, bShowWindowsMouse ? 1 : 0 );
-                if( !bShowWindowsMouse )
+                // UT99-Shield: in a match, a touch that misses the controls must not open the menu.
+                // The intro flyby has no controls, so a tap still opens it there.
+                if( !bShowWindowsMouse && GUT99RetroTouchUiState != 2 )
                 {
                     UT99_ANDROID_SDL_LOGI( "v36 UWindow config bringup: touch requests UWindow launch show=%d available=%d /* UT99_ANDROID_UWINDOW_CONFIG_V36_LOG */", bShowWindowsMouse ? 1 : 0, bWindowsMouseAvailable ? 1 : 0 );
                     GUT99AndroidSuppressNextTouchClickV37 = 1; /* UT99_ANDROID_ENTRY_BRINGUP_V35B */
