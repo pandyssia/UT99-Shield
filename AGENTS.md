@@ -1,5 +1,8 @@
 # UT99-Shield: agent guide
 
+if using adb to control tablet, turn screen off if not testing, turn screen on before running tests.
+
+
 Unreal Tournament (ut99dc Unreal Engine 1 + SDL2 + OpenGL ES) for the **NVIDIA Shield Tablet / Shield Tablet K1** (Tegra K1, Cortex-A15, 32-bit `armeabi-v7a`) on Android 7.0 (API 24). Denver-based K1 devices are out of scope.
 
 - **Working on the code:** read section 0.
