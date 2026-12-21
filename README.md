@@ -18,7 +18,9 @@ A fork of [Andiweli/UT99-Android](https://github.com/Andiweli/UT99-Android), bui
 
 ### Picture and menus
 - **Texture Filtering** in the video menu: bilinear, trilinear, or anisotropic 2x, 4x, 8x, 16x.
-- **S3TC Textures** in the video menu: use the high-resolution compressed textures where your data has them. Off by default.
+- **S3TC Textures** in the video menu: use the compressed textures in your data that are higher resolution than the standard ones. Off by default.
+- Dithering softens banding in dark gradients.
+- The thin lines at skybox corners are gone.
 - Brightness starts in the middle instead of at minimum.
 - The "Show Log" item, which did nothing on Android, is gone.
 
@@ -69,6 +71,7 @@ Android system properties: `adb shell setprop <name> <value>`, then restart the 
 | `debug.ut99.renderthread` | 2 | 0 off, 1 record on the game thread, 2 threaded |
 | `debug.ut99.noring` | 0 | 1 turns off the ring buffer and the render thread |
 | `debug.ut99.noneon` | 0 | 1 turns off NEON lighting |
+| `debug.ut99.dither` | 1 | 0 turns off dithering |
 | `debug.ut99.audio_rate`, `audio_samples`, `audio_queue` | 48000, 512, 2 | [Audio tuning](docs/port-notes.md#audio) |
 
 ## Building

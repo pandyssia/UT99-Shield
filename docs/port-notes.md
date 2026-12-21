@@ -70,7 +70,7 @@ The owner reported the build working on the tablet (`c4af923`); the items were n
 | Version check on import | `UT99Paths.hasWrongVersionPackages` | Refuses non-v400 `Core`, `Engine`, `Botpack` before touching the install. |
 | "Show Log" removed | `UMenu.u` | |
 
-Picture fixes (not yet tested on the device):
+Picture fixes (the owner reported that they look good on the Shield tablet; not measured):
 - Output dithering in the fragment shader, under half an 8-bit step. `debug.ut99.dither=0` turns it off.
 - Skybox corner lines: in sky, mirror and warp frames, `DrawComplexSurface` keeps a surface that holds one texture repetition half a texel inside it.
 
