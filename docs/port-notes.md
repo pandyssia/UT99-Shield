@@ -61,7 +61,7 @@ The owner reported the build working on the tablet (`c4af923`); the items were n
 | Feature | Where | Notes |
 |---|---|---|
 | Texture filtering menu (`TextureFiltering`: 0 trilinear, 1 bilinear, 2 to 16 anisotropic) | `UpdateTextureFilter`, video menu | Each anisotropy step costs fill time (`AGENTS.md`). `UseTrilinear` still applies at 0. |
-| S3TC menu (`UseS3TC`, off by default) | `UploadTexture`, video menu | DXT1 only. Textures with no standard version upload either way. v400 data has almost no S3TC textures. |
+| S3TC menu (`UseS3TC`, off by default) | `UploadTexture`, `UTexture::Lock`, video menu | DXT1 only. A compressed copy is used only if it is larger than the standard one. In a GOTY install most copies are the same size and only lose quality. |
 | Preload at map load | `Flush` and `PrecacheTexture` (driver), `SetViewport` (audio) | Uploads on the game thread. |
 | No menu on a stray touch in a match | `NSDLViewport.cpp`, finger down | A tap still opens it on the intro flyby. With touch controls off, a tap no longer opens it in a match. |
 | Engine log off by default | `Core/Inc/FOutputDeviceFile.h` | `debug.ut99.log`, above. |
@@ -69,6 +69,10 @@ The owner reported the build working on the tablet (`c4af923`); the items were n
 | "UT99 Data" launcher icon | manifest alias, `MainActivity.java` | Keeps `Save/` and `System/*.ini`. |
 | Version check on import | `UT99Paths.hasWrongVersionPackages` | Refuses non-v400 `Core`, `Engine`, `Botpack` before touching the install. |
 | "Show Log" removed | `UMenu.u` | |
+
+Picture fixes (not yet tested on the device):
+- Output dithering in the fragment shader, under half an 8-bit step. `debug.ut99.dither=0` turns it off.
+- Skybox corner lines: in sky, mirror and warp frames, `DrawComplexSurface` keeps a surface that holds one texture repetition half a texel inside it.
 
 ### Rebuilding `UMenu.u`
 The menu changes live in `tools/build_umenu.py`, which exports upstream's scripts, edits and recompiles them. It needs a Windows UT99 install for `UCC.exe`:

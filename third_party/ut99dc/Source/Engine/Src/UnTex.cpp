@@ -82,7 +82,9 @@ void UTexture::Lock( FTextureInfo& TextureInfo, DOUBLE CurrentTime, INT LOD, URe
 	guard(UTexture::Lock);
 
 	// See if format needs translating.
-	UBOOL UseComp = bHasComp && RenDev && RenDev->SupportsTC && CompFormat==TEXF_DXT1;
+	// Most compressed copies are the same size as the original and only lose quality, so use larger ones only.
+	UBOOL UseComp = bHasComp && RenDev && RenDev->SupportsTC && CompFormat==TEXF_DXT1
+		&& CompMips.Num() && CompMips(0).USize > Mips(0).USize;
 	TArray<FMipmap>& WhichMips = UseComp ? CompMips : Mips;
 
 	// Adjust LOD.

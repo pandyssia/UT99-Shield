@@ -1,4 +1,5 @@
 /* UT99_ANDROID_V61_NATIVE_GLES_VIEWPORT removes old 960x540 logical viewport mutation */
+#include <float.h>
 #include "SDL2/SDL.h"
 #include "glad.h"
 #include "glm/matrix.hpp"
@@ -667,6 +668,18 @@ void UNOpenGLESRenderDevice::Unlock( UBOOL Blit )
 	unguard;
 }
 
+// If a surface's texture coordinates stay within one repetition of the texture, returns the limits half a
+// texel inside it. Otherwise the limits are left open.
+static void ClampToTile( FLOAT Lo, FLOAT Hi, FLOAT Half, FLOAT& OutMin, FLOAT& OutMax )
+{
+	const FLOAT Tile = static_cast<FLOAT>( appFloor( 0.5f * ( Lo + Hi ) ) );
+	if( Lo >= Tile - Half && Hi <= Tile + 1.f + Half )
+	{
+		OutMin = Tile + Half;
+		OutMax = Tile + 1.f - Half;
+	}
+}
+
 void UNOpenGLESRenderDevice::DrawComplexSurface( FSceneNode* Frame, FSurfaceInfo& Surface, FSurfaceFacet& Facet )
 {
 	guard(UNOpenGLESRenderDevice::DrawComplexSurface);
@@ -695,6 +708,27 @@ void UNOpenGLESRenderDevice::DrawComplexSurface( FSceneNode* Frame, FSurfaceInfo
 
 	FLOAT UDot = Facet.MapCoords.XAxis | Facet.MapCoords.Origin;
 	FLOAT VDot = Facet.MapCoords.YAxis | Facet.MapCoords.Origin;
+
+	// Skybox faces hold one texture edge to edge, and repeat wrapping then blends the opposite edge into
+	// each corner as a thin line. In sky, mirror and warp frames, keep such surfaces half a texel inside.
+	FLOAT UMin = -FLT_MAX, UMax = FLT_MAX, VMin = -FLT_MAX, VMax = FLT_MAX;
+	if( Frame->Parent && !( Surface.PolyFlags & ( PF_AutoUPan|PF_AutoVPan ) ) )
+	{
+		FLOAT U0 = FLT_MAX, U1 = -FLT_MAX, V0 = FLT_MAX, V1 = -FLT_MAX;
+		for( FSavedPoly* Poly = Facet.Polys; Poly; Poly = Poly->Next )
+		{
+			for( INT i = 0; i < Poly->NumPts; i++ )
+			{
+				const FLOAT U = ( ( Facet.MapCoords.XAxis | Poly->Pts[i]->Point ) - UDot - TexInfo[0].UPan ) * TexInfo[0].UMult;
+				const FLOAT V = ( ( Facet.MapCoords.YAxis | Poly->Pts[i]->Point ) - VDot - TexInfo[0].VPan ) * TexInfo[0].VMult;
+				U0 = Min( U0, U ); U1 = Max( U1, U );
+				V0 = Min( V0, V ); V1 = Max( V1, V );
+			}
+		}
+		ClampToTile( U0, U1, 0.5f / Surface.Texture->USize, UMin, UMax );
+		ClampToTile( V0, V1, 0.5f / Surface.Texture->VSize, VMin, VMax );
+	}
+
 	for( FSavedPoly* Poly = Facet.Polys; Poly; Poly = Poly->Next )
 	{
 		BeginPoly();
@@ -703,7 +737,7 @@ void UNOpenGLESRenderDevice::DrawComplexSurface( FSceneNode* Frame, FSurfaceInfo
 			FLOAT U = Facet.MapCoords.XAxis | Poly->Pts[i]->Point;
 			FLOAT V = Facet.MapCoords.YAxis | Poly->Pts[i]->Point;
 			AttribFloat3( &Poly->Pts[i]->Point.X );
-			AttribFloat2( (U-UDot-TexInfo[0].UPan)*TexInfo[0].UMult, (V-VDot-TexInfo[0].VPan)*TexInfo[0].VMult );
+			AttribFloat2( Clamp( (U-UDot-TexInfo[0].UPan)*TexInfo[0].UMult, UMin, UMax ), Clamp( (V-VDot-TexInfo[0].VPan)*TexInfo[0].VMult, VMin, VMax ) );
 			if( Surface.LightMap )
 				AttribFloat2( (U-UDot-TexInfo[1].UPan)*TexInfo[1].UMult, (V-VDot-TexInfo[1].VPan)*TexInfo[1].VMult );
 			if( Surface.FogMap )
@@ -1084,6 +1118,15 @@ UNOpenGLESRenderDevice::FCachedShader* UNOpenGLESRenderDevice::CreateShader( DWO
 		appSprintf( Buf, TEXT("#define LIGHTMAP_OVERBRIGHT %f\n"), LIGHTMAP_OVERBRIGHT );
 		FSText += Buf;
 	}
+
+#ifdef PLATFORM_ANDROID
+	// Dithering hides banding in dark gradients. debug.ut99.dither=0 turns it off.
+	{
+		char Prop[PROP_VALUE_MAX] = {0};
+		if( !( __system_property_get( "debug.ut99.dither", Prop ) > 0 && Prop[0] == '0' ) )
+			FSText += TEXT("#define DITHER 1\n");
+	}
+#endif
 
 	VSText += VertShaderGLSL;
 	FSText += FragShaderGLSL;

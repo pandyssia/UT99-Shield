@@ -105,7 +105,14 @@ void main()
 
 	Out.rgb *= 0.5 + uBrightness;
 
+#ifdef DITHER
+	// Interleaved gradient noise, kept under half an output step so that exact 8-bit colours
+	// (black, and the neutral grey of modulated decals) come out unchanged.
+	mediump float Noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+	gl_FragColor = vec4(Out.rgb + (Noise - 0.5) * (0.99 / 255.0), Out.a);
+#else
 	gl_FragColor = Out;
+#endif
 }
 
 )""
