@@ -85,6 +85,8 @@ Fix (`Audio/Src/AudioCoreLinux.cpp`, `AudioMixer.cpp`): 48,000 Hz, 512-sample bu
 
 Result: the delay is gone by ear and logcat shows `AUDIO_OUTPUT_FLAG_FAST accepted`. Main menu CPU at 48 kHz: about 1.7% of a core for the mixer (including libxmp music, which follows the output rate), about 4% for all audio threads. Heavy in-fight sound load was not measured.
 
+WAV loading (`Audio/Src/FormatWAV.cpp`): every read is bounded by the buffer. A malformed WAV, non-PCM data, or a rate other than 11025/22050/44100 Hz is logged and replaced by one silent sample instead of aborting the map load. Host test: same output as the old parser on 1662 retail sounds; 200,000 mutated files with no over-read under AddressSanitizer. Not tested on the device. Still fatal: empty sound data and data without a WAVE header (`RegisterSound`).
+
 ## NEON vertex lighting
 `FLightManager::LightBatch` (`Render/Src/UnLight.cpp`) lights four mesh vertices at a time, for both mesh paths (`UnMeshRnLOD.h` for bots, `UnMeshRn.cpp` for classic meshes). Fog and projection stay scalar, as do unlit meshes and leftover vertices. It matched the scalar result on the device; the speed gain is negligible. Off switch: `debug.ut99.noneon=1`.
 

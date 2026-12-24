@@ -701,15 +701,9 @@ UBOOL UViewport::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
 				Ar->Serialize( &IH, sizeof(IH) );
 
 				// Colors.
-				#if _MSC_VER
 				for( INT i=SizeY-1; i>=0; i-- )
 					for( INT j=0; j<SizeX; j++ )
 						Ar->Serialize( &Buf[i*SizeX+j], 3 );
-				#else
-				for( INT i=SizeY; i>0; i-- )
-					for( INT j=0; j<SizeX; j++ )
-						Ar->Serialize( &Buf[i*SizeX+j], 3 );
-				#endif
 
 				// Success.
 				delete Ar;

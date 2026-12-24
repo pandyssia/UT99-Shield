@@ -166,13 +166,25 @@ Sample* LoadSample( MemChunk* LoadChunk, const TCHAR* SampleName )
 		return NULL;
 
 	appMemset( lSample, 0, sizeof(Sample) );
-	BYTE Type[4];
-	LoadChunk->Position = 8;
-	ReadMem(Type, 1, 4, LoadChunk);
-	SeekMem(LoadChunk, 0, MEM_SEEK_ABS);
-	if (!appMemcmp( Type, "WAVE", 4 ))
+	if (LoadChunk->DataLength >= 12 && !appMemcmp( LoadChunk->Data + 8, "WAVE", 4 ))
 	{
 		Sample* Loaded = LoadWAV(lSample, LoadChunk);
+		if (!Loaded)
+		{
+			// Sounds are loaded with the map, so a bad one must not stop the game.
+			// Play one sample of silence instead.
+			debugf( NAME_Warning, TEXT("Malformed or unsupported WAV, muted: %s"), SampleName );
+			appMemset( lSample, 0, sizeof(Sample) );
+			lSample->Size = sizeof(lSample);
+			lSample->Panning = AUDIO_MIDPAN;
+			lSample->Volume = AUDIO_MAXVOLUME;
+			lSample->Type = SAMPLE_MONO | SAMPLE_8BIT;
+			lSample->Length = 1;
+			lSample->SamplesPerSec = 22050;
+			lSample->Data = appMalloc( 1, TEXT("Sample data.") );
+			*(BYTE*)lSample->Data = 128;
+			Loaded = lSample;
+		}
 
 		// Resample now: the mixer would otherwise do it at first play, under the audio lock.
 		if( Loaded && Loaded->Data && AudioRate > 0 && (INT)Loaded->SamplesPerSec != AudioRate )
