@@ -109,6 +109,7 @@ The Windows game uses `Galaxy.dll`; its source is not in this tree. The port use
 `Reverb.txt` (`assets/ut99_patches/System`, copied to `System/` after an install) holds the rooms of 32 of those maps in our own format: numbers only, no Creative files. Made by `python tools/build_reverb.py <eal dir> <Maps dir>`, read by `AudioReverb.cpp`; DM-Morbias][ is missing because Creative's file is cut short.
 - `map <name>`; `room <12 numbers>` in the order of `ALReverbRoom`; `cells <x y z size>`, then one line with an octree: `+` is followed by its 8 parts, a letter is a room, `-` no reverb, `.` solid. Smallest cell 16 units.
 - `measured`: 25891 of 26155 actors (99.0%) get the room of the `.eal` data; the rest are within 16 units of a room boundary.
+- Map versions (`measured`, MD5): the 32 maps are identical in the GOTY install and on the tablet. Of the 97 GOTY maps only `CityIntro` and `UTCredits` differ (GOTY package version 69, tablet 68: keep the tablet ones).
 - Maps not in the file use their `bReverbZone` zones (conversion is a `guess`, `ZoneRoom`).
 - Tried and dropped: one room per Unreal zone (71% agreement), nearest path point (90%).
 
