@@ -43,6 +43,14 @@ android {
         release {
             minifyEnabled false
             shrinkResources false
+            // tools/build_local.sh passes -Put99Dev: a separate app that installs next to
+            // the released one, signed with this PC's debug key.
+            if (project.hasProperty('ut99Dev')) {
+                applicationIdSuffix '.dev'
+                versionNameSuffix '-dev'
+                signingConfig signingConfigs.debug
+                manifestPlaceholders.appLabel = 'UT99 dev'
+            }
         }
     }
 
@@ -50,6 +58,7 @@ android {
         targetSdk 35
         versionCode 26
         versionName '1.3'
+        manifestPlaceholders = [appLabel: '@string/app_name']
 
         ndk {
             abiFilters 'armeabi-v7a'

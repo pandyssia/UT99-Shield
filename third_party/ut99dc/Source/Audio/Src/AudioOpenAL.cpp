@@ -11,17 +11,21 @@
 	  debug.ut99.audio_stats    1 logs mixer CPU time every 10 s, tag UT99Audio. Live.
 =============================================================================*/
 
-#include "AudioPrivate.h"
-#include "AudioOpenAL.h"
-
+// System headers first: the engine defines clock() as a macro.
 #if defined(__ANDROID__)
-
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include <sys/system_properties.h>
 #include <android/log.h>
+#endif
+
+#include "AudioPrivate.h"
+#include "AudioOpenAL.h"
+
+#if defined(__ANDROID__)
+
 #include "SDL.h"
 
 #define AL_NO_PROTOTYPES

@@ -26,7 +26,7 @@
         android:icon="@mipmap/ic_launcher"
         android:isGame="true"
         android:banner="@drawable/ouya_icon"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:theme="@style/AppTheme">
 
         <meta-data

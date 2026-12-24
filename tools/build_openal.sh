@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Builds OpenAL Soft for the Shield and puts libopenal.so where Gradle packages it.
 # Usage: tools/build_openal.sh <NDK r27 folder> <folder with cmake and ninja>
+# Runs on Linux (GitHub Actions) and in Git Bash on Windows.
 set -euo pipefail
 NDK=$1
 BIN=$2
 VERSION=1.25.2
 COMMIT=b2c48f7718ef3fcf67921a8b6534c4914e328970
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-WORK=$(mktemp -d)
+case "$(uname -s)" in
+  Linux) HOST=linux-x86_64; native() { echo "$1"; } ;;
+  *) HOST=windows-x86_64; native() { cygpath -m "$1"; } ;;
+esac
+ROOT=$(native "$(cd "$(dirname "$0")/.." && pwd)")
+WORK=$(native "$(mktemp -d)")
+LLVM="$NDK/toolchains/llvm/prebuilt/$HOST/bin"
 trap 'rm -rf "$WORK"' EXIT
 
 git init -q "$WORK/src"
@@ -32,9 +38,9 @@ if ! "$BIN/cmake" --build "$WORK/build" > "$WORK/build.log" 2>&1; then
 fi
 
 OUT="$ROOT/app/src/main/jniLibs/armeabi-v7a"
-"$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded \
-  -o "$OUT/libopenal.so" "$(readlink -f "$WORK/build/libopenal.so")"
-"$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "$OUT/libopenal.so" | grep -E "NEEDED|SONAME"
+"$LLVM/llvm-strip" --strip-unneeded \
+  -o "$OUT/libopenal.so" "$WORK/build/libopenal.so"
+"$LLVM/llvm-readelf" -d "$OUT/libopenal.so" | grep -E "NEEDED|SONAME"
 
 # LGPL: the license and the source location travel with the library.
 LIC="$ROOT/app/src/main/assets/licenses"

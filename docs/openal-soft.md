@@ -1,6 +1,6 @@
 # OpenAL Soft for the K1 sound path
 
-Status: trial on branch `openal-trial`, off by default. Not measured on the tablet yet. Items marked `guess` need measuring.
+Status: trial on branch `openal-trial`, off by default. Runs on the tablet; not judged by ear yet. Items marked `guess` need measuring.
 
 ## Trial build
 - `Audio/Src/AudioOpenAL.cpp`; library opened with `dlopen`, original mixer used if it is off or missing.
@@ -44,12 +44,23 @@ Use **1.25.2**, built with its own newer NDK, as a separate shared library in lo
 
 Auto selection: `AudioManager.getDevices` and `AudioDeviceCallback` (API 23) in the launcher code. Offer Auto / Headphones / Speakers, because Bluetooth can be either.
 
-## Cost
-- NEON code exists for resampling, mixing and HRTF. It has no fused multiply-add (`vmlaq_f32`).
-- HRTF: 32 NEON steps per sample per sound, so 24.6 M steps/s for 16 sounds at 48 kHz. At 2 to 4 cycles each that is 2 to 4.5% of one 2.2 GHz core (`guess`), up to double while directions change.
-- Reverb has no NEON intrinsics. During a room change two reverbs run at once. Cost unknown.
-- `core/fpu_ctrl.cpp` sets flush-to-zero only for SSE. On ARM, set FPSCR.FZ on the mixer thread to avoid denormals in reverb tails.
-- Reference: the current mixer with music uses about 1.7% of a core.
+## Cost (`measured`)
+DM-Liandri, 15 bots, 7 to 16 voices, 48 kHz, 512-frame blocks, `UseFilter=True` (cubic). Thread CPU time as a share of one core at its current clock (sampled 1.2 to 2.1 GHz; clocks differ between runs, so compare roughly). 10 s windows, `debug.ut99.audio_stats`.
+
+| Effects mixer | Average | Peak block |
+|---|---|---|
+| Original | 1.0 to 1.5% | 3% |
+| OpenAL, speakers | 5.3 to 5.8% | 10% |
+| + reverb | 10% | 15% (45% once, when it was turned on) |
+| + reverb changing every 2 s | 12% | 18% |
+| Headphones light (`ambi1`), no reverb | 10% | 16% |
+| Headphones full HRTF, no reverb | 25% | 33% |
+| Headphones full HRTF, changing reverb | 29 to 33% | 57% |
+
+- Switching speakers to headphones live costs one block of about 4 times real time (411%): likely an audible gap. Do it from a menu only.
+- Music adds 0.9 to 1.5% either way. The effect on frame rate is not measured.
+- An earlier paper estimate for full HRTF (2 to 4.5%) was far too low.
+- Not tried yet: `hrtf-size = 32`, linear resampling, STL hardening off (`ALSOFT_STL_HARDENING=None`), flush-to-zero comparison.
 
 ## Build
 `ALSOFT_UTILS`, `ALSOFT_EXAMPLES`, `ALSOFT_INSTALL`, `ALSOFT_BACKEND_OPENSL`, `ALSOFT_BACKEND_OBOE` off; `ALSOFT_EMBED_HRTF_DATA`, `ALSOFT_REQUIRE_NEON` on. LGPL v2: keep it a separate `.so`, ship the license text and a link to the source. K1 flavor only at first.

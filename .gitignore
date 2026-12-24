@@ -19,3 +19,6 @@ Windows UT99 Install/
 # Built by tools/build_openal.sh
 app/src/main/jniLibs/armeabi-v7a/libopenal.so
 app/src/main/assets/licenses/
+
+# Local builds
+dist/

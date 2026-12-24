@@ -476,8 +476,18 @@ public class GameActivity extends SDLActivity {
      */
     @Override
     protected String[] getArguments() {
+        // Test app only (tools/build_local.sh): setprop debug.ut99.map to start in another map/URL.
+        String map = "CityIntro.unr";
+        if (getPackageName().endsWith(".dev")) {
+            try {
+                String v = new java.io.BufferedReader(new java.io.InputStreamReader(
+                        Runtime.getRuntime().exec(new String[] {"getprop", "debug.ut99.map"}).getInputStream())).readLine();
+                if (v != null && !v.trim().isEmpty()) map = v.trim();
+            } catch (java.io.IOException ignored) {
+            }
+        }
         return new String[] {
-                "CityIntro.unr",
+                map,
                 "LOG=UT99Android.log",
                 "INI=AndroidUT99.ini",
                 "USERINI=AndroidUser.ini"
