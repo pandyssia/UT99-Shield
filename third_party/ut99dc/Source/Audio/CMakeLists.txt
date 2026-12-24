@@ -5,6 +5,7 @@ set(SRC_FILES
   "Src/AudioCoreLinux.cpp"
   "Src/AudioLibrary.cpp"
   "Src/AudioMixer.cpp"
+  "Src/AudioOpenAL.cpp"
   "Src/AudioSubsystem.cpp"
   "Src/FormatWAV.cpp"
 )
@@ -21,6 +22,8 @@ target_link_libraries(${PROJECT_NAME} Engine Render Core ${CMAKE_DL_LIBS})
 
 if(ANDROID)
   target_include_directories(${PROJECT_NAME} PRIVATE ${SDL2_INCLUDE_DIR})
+  # OpenAL Soft headers. The library itself is opened at run time (AudioOpenAL.cpp).
+  target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../openal-soft/include)
   target_link_libraries(${PROJECT_NAME} ${SDL2_LIBRARY})
 
   # UT99_ANDROID_UMX_LIBXMP_V4_BEGIN

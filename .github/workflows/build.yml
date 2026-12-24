@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, openal-trial]
   pull_request:
   workflow_dispatch:
 
@@ -26,10 +26,15 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "ndk;23.2.8568313" "cmake;3.22.1" "build-tools;35.0.0" "platforms;android-35"
+            "ndk;23.2.8568313" "ndk;27.2.12479018" "cmake;3.22.1" "build-tools;35.0.0" "platforms;android-35"
 
       - name: Static K1 checks
         run: python3 docs/k1/tools/k1_lint.py --root . --format github --fail-on none
+
+      # OpenAL Soft needs C++20, which the game's NDK r23 lacks. It has a C interface and
+      # is opened at run time, so it can use its own compiler (docs/openal-soft.md).
+      - name: Build OpenAL Soft
+        run: bash tools/build_openal.sh "$ANDROID_HOME/ndk/27.2.12479018" "$ANDROID_HOME/cmake/3.22.1/bin"
 
       - name: Build normal release APK (unsigned)
         run: |

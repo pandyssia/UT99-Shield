@@ -163,6 +163,8 @@ UBOOL UGenericAudioSubsystem::Init()
 	USound::Audio = this;
 	UMusic::Audio = this;
 	Initialized = 1;
+	// The Android settings file has no DopplerSpeed; 9000 is the Windows default.
+	ALSetSpeedOfSound( DopplerSpeed>=100.f ? DopplerSpeed : 9000.f );
 
 	debugf( NAME_Init, TEXT("Generic audio subsystem initialized.") );
 	return 1;
@@ -541,6 +543,7 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 
 	// Update all active sounds.
 	guard(UpdateSounds);
+	ALBeginUpdates();
 	for( INT Index=0; Index<Channels; Index++ )
 	{
 		FPlayingSound& Playing = PlayingSounds[Index];
@@ -568,6 +571,31 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 			// Compute the spatialization.
 			FVector Location = Playing.Location.TransformPointBy( Coords );
 			FLOAT   PanAngle = appAtan2(Location.X, Abs(Location.Z));
+
+			// OpenAL does panning, distance, Doppler and pitch itself.
+			if( ALActive() )
+			{
+				ALVoiceParams Params;
+				Params.X = ReverseStereo ? -Location.X : Location.X;
+				Params.Y = Location.Y;
+				Params.Z = Location.Z;
+				// As in the original mixer, the listener's own velocity is ignored,
+				// so sounds the listener makes must not shift either.
+				FVector Velocity(0,0,0);
+				if( Playing.Actor && Playing.Actor!=ViewActor )
+					Velocity = Playing.Actor->Velocity.TransformVectorBy( Coords );
+				Params.VX = ReverseStereo ? -Velocity.X : Velocity.X;
+				Params.VY = Velocity.Y;
+				Params.VZ = Velocity.Z;
+				Params.Volume = Playing.Volume * EFFECT_FACTOR;
+				Params.Radius = Playing.Radius;
+				Params.Pitch  = Playing.Pitch;
+				if( Playing.Channel )
+					ALUpdateVoice( Playing.Channel, Params );
+				else
+					Playing.Channel = ALStartVoice( Index, GetSound(Playing.Sound), Params );
+				continue;
+			}
 
 			// Despatialize sounds when you get real close to them.
 			FLOAT CenterDist  = 0.1*Playing.Radius;
@@ -625,6 +653,7 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 			}
 		}
 	}
+	ALEndUpdates();
 	unguard;
 
 	// Unlock before touching UMusic lazy payloads. RegisterMusic/LoadMusic use the

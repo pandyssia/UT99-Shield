@@ -70,6 +70,9 @@ UBOOL AudioInit( DWORD Rate, INT OutputMode, INT Latency )
 	// Create the thread sync mutex.
 	CreateAudioMutex(&Mutex);
 
+	// Optional OpenAL effects mixer.
+	ALStartup( OutputMode );
+
 	// Create the mixing thread.
 	AudioPaused = 1;
 	CreateAudioThread(&MixingThread, DoSound);
@@ -93,6 +96,7 @@ UBOOL AudioShutdown()
 {
 	AudioInitialized = 0;
 	DestroyAudioThread(&MixingThread);	
+	ALShutdown();
 	CloseAudio();
 	DestroyAudioMutex(&Mutex);
 	return 1;
@@ -137,6 +141,7 @@ UBOOL AudioStopOutput()
 {
 	ALock;
 	AudioPaused = 1;
+	ALStopAllVoices();
 	for (INT i=0; i<AUDIO_TOTALVOICES; i++)
 	{
 		if (Voices[i].State & VOICE_ACTIVE)
@@ -186,6 +191,13 @@ Sample* LoadSample( MemChunk* LoadChunk, const TCHAR* SampleName )
 			Loaded = lSample;
 		}
 
+		// OpenAL keeps the original rate and resamples while playing.
+		if( ALActive() )
+		{
+			ALLoadSample( Loaded );
+			return Loaded;
+		}
+
 		// Resample now: the mixer would otherwise do it at first play, under the audio lock.
 		if( Loaded && Loaded->Data && AudioRate > 0 && (INT)Loaded->SamplesPerSec != AudioRate )
 		{
@@ -213,6 +225,7 @@ UBOOL UnloadSample( Sample* UnloadSample )
 	{
 		// Set length to zero stopping the sound.
 		UnloadSample->Length = 0;
+		ALUnloadSample( UnloadSample );
 
 		if (UnloadSample->Data)
 		{
@@ -285,6 +298,7 @@ UBOOL StopSample( Voice* StopVoice )
 	if (StopVoice)
 	{
 		StopVoice->State &= ~VOICE_ACTIVE;
+		ALStopVoice( StopVoice );
 		if (StopVoice->StereoVoice)
 			StopVoice->StereoVoice->State &= ~VOICE_ACTIVE;
 	}
@@ -346,6 +360,8 @@ Voice* AcquireVoice()
 void GetVoiceStats( VoiceStats* InStats, Voice* InVoice )
 {
 	ALock;
+
+	ALUpdatePlayPosition( InVoice );
 
 	// % complete.
 	if (InVoice->PlayPosition == 0)
