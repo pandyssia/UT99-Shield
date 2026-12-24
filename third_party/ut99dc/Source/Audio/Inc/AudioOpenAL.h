@@ -18,6 +18,7 @@ struct ALVoiceParams
 	FLOAT	VX, VY, VZ;
 	FLOAT	Volume;
 	FLOAT	Radius;
+	FLOAT	Spread;		// Size of the source: closer than this it surrounds the listener.
 	FLOAT	Pitch;
 	FLOAT	Muffle;		// 0 clear, 1 fully behind a wall.
 };
@@ -35,7 +36,7 @@ struct ALReverbRoom
 };
 
 // Sound output modes.
-enum { ALOUT_Speakers=0, ALOUT_HeadphonesLight=1, ALOUT_HeadphonesFull=2 };
+enum { ALOUT_Speakers=0, ALOUT_Headphones=1, ALOUT_HeadphonesHQ=2 };
 
 // Reads an Android system property; Default if it is not set.
 INT		AudioOption( const char* Name, INT Default );
@@ -51,6 +52,7 @@ void	ALSetOutput( INT Output );					// Applied by the mixer thread.
 void	ALSetReverb( const ALReverbRoom* Room );	// NULL: off.
 void	ALSetReverbVolume( FLOAT Volume );			// 1: as authored, at most 2.
 UBOOL	ALActive();
+UBOOL	ALHeadphones();								// OpenAL is on, with a headphone output.
 void	ALSetSpeedOfSound( FLOAT UnitsPerSecond );
 
 // Samples. ALLoadSample moves the sample data into an OpenAL buffer.
@@ -64,18 +66,22 @@ void	ALStopVoice( Voice* InVoice );
 void	ALStopAllVoices();
 void	ALUpdatePlayPosition( Voice* InVoice );
 
-// Batches changes made by the game thread. Call with the audio lock held.
+// Batches changes made by the game thread. ALBeginUpdates also marks finished voices.
 void	ALBeginUpdates();
 void	ALEndUpdates();
 
-// Mixer thread only.
+// Mixer thread only. ALRender must be called without the audio lock: the game thread
+// holds that lock while it updates sounds. Returns 0 if OpenAL is off.
 void	ALMixerThreadStart();
-void	ALRender( void* Buffer, INT Bytes );
+UBOOL	ALRender( void* Buffer, INT Bytes );
 
 // Mixer CPU statistics (debug.ut99.audio_stats 1), for both mixers.
 void	AudioStatsBegin();
 void	AudioStatsEffectsDone();
 void	AudioStatsEnd();
+void	AudioStatsLateBlock();						// The device had run out of queued sound.
+void	AudioStatsClipped( INT Samples );
+void	AudioStatsUpdate( DOUBLE Seconds );			// Game thread: time spent in Update.
 
 // Rooms (AudioReverb.cpp): System/Reverb.txt, else the reverb set in the map's zones.
 void	RoomReset();

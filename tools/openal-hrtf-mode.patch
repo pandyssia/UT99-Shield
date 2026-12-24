@@ -1,5 +1,5 @@
 diff --git a/alc/panning.cpp b/alc/panning.cpp
-index c9c6f183..22ba8d8f 100644
+index c9c6f183..7f17670f 100644
 --- a/alc/panning.cpp
 +++ b/alc/panning.cpp
 @@ -22,6 +22,7 @@
@@ -10,39 +10,59 @@ index c9c6f183..22ba8d8f 100644
  #include <charconv>
  #include <chrono>
  #include <cmath>
-@@ -76,6 +77,11 @@ import logging;
+@@ -76,6 +77,18 @@ import logging;
  #endif
  
  
-+/* UT99-Shield: selects the light "ambi1" HRTF mode at run time. */
-+static std::atomic<int> gUt99HrtfAmbi1{0};
-+extern "C" __attribute__((visibility("default"))) void ut99SetHrtfAmbi1(int ambi1) noexcept
-+{ gUt99HrtfAmbi1.store(ambi1); }
++/* UT99-Shield: the HRTF method, applied by the next device reset. Order 0 filters each
++ * sound on its own ("full"), 1 to 3 mix to that ambisonic order first. Size is the
++ * filter length, 0 for all of it.
++ */
++static std::atomic<int> gUt99HrtfOrder{0};
++static std::atomic<int> gUt99HrtfSize{0};
++extern "C" __attribute__((visibility("default"))) void ut99SetHrtf(int order, int size) noexcept
++{
++    gUt99HrtfOrder.store(order);
++    gUt99HrtfSize.store(size);
++}
 +
  namespace {
  
  using namespace std::string_view_literals;
-@@ -1060,7 +1066,10 @@ auto InitHrtfPanning(al::Device *const device) -> std::unique_ptr<DirectHrtfStat
+@@ -1060,7 +1073,13 @@ auto InitHrtfPanning(al::Device *const device) -> std::unique_ptr<DirectHrtfStat
       */
      device->mRenderMode = RenderMode::Hrtf;
      auto ambi_order = 1_u8;
 -    if(auto modeopt = device->configValue<std::string>({}, "hrtf-mode"))
 +    /* UT99-Shield: the application's choice, applied by the next device reset. */
-+    if(gUt99HrtfAmbi1.load() != 0)
++    if(auto const order = gUt99HrtfOrder.load(); order > 0)
++    {
 +        device->mRenderMode = RenderMode::Normal;
++        ambi_order = (order == 1) ? 1_u8 : (order == 2) ? 2_u8 : 3_u8;
++    }
 +    else if(auto modeopt = device->configValue<std::string>({}, "hrtf-mode"))
      {
          struct HrtfModeEntry {
              std::string_view name;
+@@ -1343,6 +1362,9 @@ void aluInitRenderer(al::Device *const device, int const hrtf_id,
+ 
+             auto *hrtf = device->mHrtf.get();
+             device->mIrSize = hrtf->mIrSize;
++            if(auto const size = gUt99HrtfSize.load(); size > 0)
++                device->mIrSize = std::clamp(gsl::narrow_cast<unsigned>(size), MinIrLength,
++                    device->mIrSize);
+             if(auto hrtfsizeopt = device->configValue<unsigned>({}, "hrtf-size"))
+             {
+                 if(*hrtfsizeopt > 0 && *hrtfsizeopt < device->mIrSize)
 diff --git a/libopenal.version b/libopenal.version
-index dd998e14..5c432009 100644
+index dd998e14..855618c6 100644
 --- a/libopenal.version
 +++ b/libopenal.version
 @@ -188,5 +188,7 @@ alSourcei64vSOFT;
  alSourceQueueBufferLayersSOFT;
  alUnmapBufferSOFT;
  
-+ut99SetHrtfAmbi1;
++ut99SetHrtf;
 +
  local: *;
  };

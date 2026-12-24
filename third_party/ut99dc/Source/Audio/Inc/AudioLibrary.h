@@ -159,6 +159,7 @@ extern INT		MusicVolume;
 // Threads
 extern AudioThread		MixingThread;
 extern AudioMutex		Mutex;
+extern AudioMutex		MusicMutex;		// The music player. Never taken together with Mutex by the mixer.
 
 /*------------------------------------------------------------------------------------
 	Interface

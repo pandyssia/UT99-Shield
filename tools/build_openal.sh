@@ -32,7 +32,7 @@ git -C "$WORK/src" apply --ignore-whitespace "$ROOT/tools/openal-hrtf-mode.patch
   -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG" \
   -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF -DALSOFT_INSTALL=OFF \
   -DALSOFT_BACKEND_OPENSL=OFF -DALSOFT_BACKEND_OBOE=OFF -DALSOFT_BACKEND_WAVE=OFF \
-  -DALSOFT_REQUIRE_NEON=ON -DALSOFT_EMBED_HRTF_DATA=ON
+  -DALSOFT_REQUIRE_NEON=ON -DALSOFT_EMBED_HRTF_DATA=ON -DALSOFT_STL_HARDENING=None
 if ! "$BIN/cmake" --build "$WORK/build" > "$WORK/build.log" 2>&1; then
   grep -E "error:|undefined" "$WORK/build.log" | head -20 | while IFS= read -r l; do echo "::error::${l:0:400}"; done
   tail -n 60 "$WORK/build.log"

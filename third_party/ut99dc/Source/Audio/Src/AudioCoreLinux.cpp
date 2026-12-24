@@ -216,6 +216,8 @@ void PlayAudio()
 		return;
 
 	Uint32 Queued = SDL_GetQueuedAudioSize( AndroidAudioDevice );
+	if( Queued == 0 )
+		AudioStatsLateBlock();
 	if( Queued > (Uint32)(BufferSize * 8) )
 	{
 		// Drop stale queued audio rather than letting OUYA drift 1-2 seconds behind.

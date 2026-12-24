@@ -42,12 +42,12 @@ void* DoSound(void* Arguments)
 		switch (Task)
 		{
 			case SOUND_MIXING:
-				ALock;
 				AudioStatsBegin();
 				// Empty the mixing buffer.
 				appMemset(MixBuffer, 0, BufferSize);
-				if (ALActive() && !AudioPaused)
-					ALRender(MixBuffer, BufferSize);
+				if (AudioPaused || !ALRender(MixBuffer, BufferSize))
+				{
+				ALock;
 				for (i=0; i<AUDIO_TOTALVOICES && !ALActive(); i++)
 				{
 					// Get an enabled and active voice.
@@ -69,11 +69,12 @@ void* DoSound(void* Arguments)
 						}
 					}
 				}
+				AUnlock;
+				}
 				// Mix tracker/UMX music after sound effects.
 				AudioStatsEffectsDone();
 				MixMusicIntoBuffer();
 				AudioStatsEnd();
-				AUnlock;
 				Task = SOUND_PLAYING;
 				break;
 			case SOUND_PLAYING:
@@ -96,10 +97,10 @@ void* DoSound(void* Arguments)
 					break;
 				}
 
+#if !defined(__ANDROID__)
+				// On Android the device and its buffer outlive this thread.
 				ALock;
-				// Silence the audio buffer.
-				appMemset(AudioBuffer, 0, BufferSize);
-
+#endif
 				// Ready the most recently mixed audio.
 				appMemcpy(AudioBuffer, MixBuffer, BufferSize);
 
@@ -108,7 +109,9 @@ void* DoSound(void* Arguments)
 				{
 					PlayAudio();
 				}
+#if !defined(__ANDROID__)
 				AUnlock;
+#endif
 
 				Task = SOUND_MIXING;
 				break;

@@ -7,7 +7,7 @@ Unreal Tournament (ut99dc Unreal Engine 1 + SDL2 + OpenGL ES) for the **NVIDIA S
 
 Before writing, tuning or reviewing rendering, performance, threading, audio or native build code, read `docs/k1/K1-GUIDE.md` and open only the file its table points to.
 
-Other docs, open only when needed: `docs/port-notes.md` (changes made, measurements, open issues), `BUILD-FLAVORS.md`, `docs/CYRILLIC_LOCALIZATION.md`, `docs/openal-soft.md` (3D sound: wiring, settings, costs).
+Other docs, open only when needed: `docs/port-notes.md` (changes made, measurements, open issues), `BUILD-FLAVORS.md`, `docs/CYRILLIC_LOCALIZATION.md`, `docs/openal-soft.md` (3D sound: wiring, settings, costs, `tools/audio_bench.cpp`).
 
 ---
 

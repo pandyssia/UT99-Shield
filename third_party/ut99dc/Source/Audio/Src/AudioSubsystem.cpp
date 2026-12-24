@@ -498,7 +498,8 @@ void UGenericAudioSubsystem::RenderAudioGeometry( FSceneNode* Frame )
 }
 
 //
-// How much of a sound is blocked by the level: 0 none, 0.5 partly, 1 fully.
+// How much of a sound is blocked by the level: 0 none, 1 fully. A blocked sound is
+// tested again from points around it, so passing a corner changes it in steps.
 // Doors and lifts do not count.
 //
 static FLOAT SoundMuffle( ULevel* Level, const FVector& Listener, FVector Source, FLOAT Radius )
@@ -515,7 +516,50 @@ static FLOAT SoundMuffle( ULevel* Level, const FVector& Listener, FVector Source
 		return 0.f;
 	if( Model->PointRegion( Level->GetLevelInfo(), Source ).iLeaf==INDEX_NONE )
 		return 0.f;
-	return Model->FastLineCheck( Source + FVector(0,0,48), Listener ) ? 0.5f : 1.f;
+	const FVector Side = ((Listener - Source) ^ FVector(0,0,1)).SafeNormal() * 64.f;
+	FLOAT Blocked = 1.f;
+	if( Model->FastLineCheck( Source + FVector(0,0,48), Listener ) )
+		Blocked -= 0.25f;
+	if( Model->FastLineCheck( Source + Side, Listener ) )
+		Blocked -= 0.25f;
+	if( Model->FastLineCheck( Source - Side, Listener ) )
+		Blocked -= 0.25f;
+	return Blocked;
+	unguardSlow;
+}
+
+//
+// Sounds the listener makes start at the middle of the body, below the ears, where
+// headphones give no clear direction. In first person: the weapon goes to its hand,
+// footsteps to the floor, voice and announcer straight ahead. View space, as Location.
+//
+static UBOOL PlaceOwnSound( APlayerPawn* Player, AActor* ViewActor, const FPlayingSound& Playing, FVector& Location )
+{
+	guardSlow(PlaceOwnSound);
+	if( !Playing.Actor || Player->bBehindView )
+		return 0;
+	APawn*   Pawn   = Cast<APawn>( ViewActor );
+	AWeapon* Weapon = Pawn ? Pawn->Weapon : NULL;
+	UBOOL FromWeapon = Weapon && Playing.Actor==Weapon;
+	if( Playing.Actor!=ViewActor && !FromWeapon )
+		return 0;
+	if( Weapon && !FromWeapon )
+	{
+		USound* S = Playing.Sound;
+		FromWeapon = S==Weapon->FireSound || S==Weapon->AltFireSound || S==Weapon->CockingSound || S==Weapon->SelectSound
+			|| S==Weapon->Misc1Sound || S==Weapon->Misc2Sound || S==Weapon->Misc3Sound;
+	}
+	if( FromWeapon )
+	{
+		// Handedness: -1 right, 1 left, 0 centre, 2 hidden.
+		const FLOAT Hand = Player->Handedness;
+		Location = FVector( Abs(Hand)==1.f ? -14.f*Hand : 0.f, 8.f, 30.f );
+	}
+	else if( (Playing.Id&14)==SLOT_Interact*2 )
+		Location = FVector( 0.f, 60.f, 15.f );
+	else
+		Location = FVector( 0.f, 0.f, 32.f );
+	return 1;
 	unguardSlow;
 }
 
@@ -527,8 +571,8 @@ void UGenericAudioSubsystem::ApplyOptions()
 	guard(UGenericAudioSubsystem::ApplyOptions);
 	OptionsTime = appSeconds();
 
-	INT Output = SoundOutput==1 ? ALOUT_Speakers : SoundOutput==2 ? ALOUT_HeadphonesLight : SoundOutput==3 ? ALOUT_HeadphonesFull
-		: AudioHeadphonesConnected() ? ALOUT_HeadphonesLight : ALOUT_Speakers;
+	INT Output = SoundOutput==1 ? ALOUT_Speakers : SoundOutput==2 ? ALOUT_Headphones : SoundOutput==3 ? ALOUT_HeadphonesHQ
+		: AudioHeadphonesConnected() ? ALOUT_Headphones : ALOUT_Speakers;
 	ALSetOutput( Clamp( AudioOption( "debug.ut99.openal_mode", Output ), 0, 2 ) );
 
 	const UBOOL WantOpenAL = AudioOption( "debug.ut99.openal", UseOpenAL ) != 0;
@@ -629,6 +673,7 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 	guard(UGenericAudioSubsystem::Update);
 	if( !Viewport )
 		return;
+	const DOUBLE UpdateStart = appSeconds();
 
 	// The menu, the headphone jack and the debug properties can all change these.
 	if( appSeconds() - OptionsTime > 0.5 )
@@ -741,13 +786,21 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 			if( ALActive() )
 			{
 				ALVoiceParams Params;
+				// Close sounds spread out instead of jumping sides. Headphones place them
+				// better, so there only the last step does.
+				Params.Spread = 0.1f * Playing.Radius;
+				if( ALHeadphones() )
+					Params.Spread = Min( Params.Spread, 96.f );
+				const UBOOL Own = PlaceOwnSound( Viewport->Actor, ViewActor, Playing, Location );
+				if( Own )
+					Params.Spread = 0.f;
 				Params.X = ReverseStereo ? -Location.X : Location.X;
 				Params.Y = Location.Y;
 				Params.Z = Location.Z;
 				// As in the original mixer, the listener's own velocity is ignored,
 				// so sounds the listener makes must not shift either.
 				FVector Velocity(0,0,0);
-				if( Playing.Actor && Playing.Actor!=ViewActor )
+				if( Playing.Actor && Playing.Actor!=ViewActor && !Own )
 					Velocity = Playing.Actor->Velocity.TransformVectorBy( Coords );
 				Params.VX = ReverseStereo ? -Velocity.X : Velocity.X;
 				Params.VY = Velocity.Y;
@@ -756,14 +809,14 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 				Params.Radius = Playing.Radius;
 				Params.Pitch  = Playing.Pitch;
 
-				// Trace each sound every fourth frame and fade between results.
-				if( !ActiveOcclusion || Playing.Actor==ViewActor )
+				// Trace each sound every eighth frame and fade between results.
+				if( !ActiveOcclusion || Own || Playing.Actor==ViewActor )
 					Muffle[Index] = MuffleTarget[Index] = 0.f;
 				else if( !Playing.Channel )
 					Muffle[Index] = MuffleTarget[Index] = SoundMuffle( ViewActor->GetLevel(), Coords.Origin, Playing.Location, Playing.Radius );
-				else if( ((MuffleFrame + Index) & 3) == 0 )
+				else if( ((MuffleFrame + Index) & 7) == 0 )
 					MuffleTarget[Index] = SoundMuffle( ViewActor->GetLevel(), Coords.Origin, Playing.Location, Playing.Radius );
-				const FLOAT MuffleStep = 8.f * DeltaTime;
+				const FLOAT MuffleStep = 3.f * DeltaTime;
 				Muffle[Index] += Clamp( MuffleTarget[Index] - Muffle[Index], -MuffleStep, MuffleStep );
 				Params.Muffle = Muffle[Index];
 				if( Playing.Channel )
@@ -837,6 +890,7 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 	// depend on UE1 music transition state.  Keep that robust behaviour: follow
 	// Viewport->Actor->Song every frame and start/stop by section.
 	AUnlock;
+	AudioStatsUpdate( appSeconds() - UpdateStart );
 
 	guard(UpdateMusic);
 	if( UseDigitalMusic && Viewport && Viewport->Actor )

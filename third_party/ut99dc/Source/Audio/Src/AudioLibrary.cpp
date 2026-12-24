@@ -46,6 +46,7 @@ INT		MusicVolume;
 // Threads
 AudioThread		MixingThread;
 AudioMutex		Mutex;
+AudioMutex		MusicMutex;
 
 /*------------------------------------------------------------------------------------
 	Library control.
@@ -69,6 +70,7 @@ UBOOL AudioInit( DWORD Rate, INT OutputMode, INT Latency )
 
 	// Create the thread sync mutex.
 	CreateAudioMutex(&Mutex);
+	CreateAudioMutex(&MusicMutex);
 
 	// Create the mixing thread.
 	AudioPaused = 1;
@@ -96,6 +98,7 @@ UBOOL AudioShutdown()
 	ALShutdown();
 	CloseAudio();
 	DestroyAudioMutex(&Mutex);
+	DestroyAudioMutex(&MusicMutex);
 	return 1;
 }
 
@@ -450,7 +453,22 @@ UBOOL LoadMusic( MemChunk* LoadChunk, const TCHAR* MusicName )
     if( !LoadChunk || !LoadChunk->Data || !LoadChunk->DataLength )
         return 0;
 
-    ALock;
+    // Load first, then swap: the mixer thread must not wait for the parser.
+    xmp_context NewContext = xmp_create_context();
+    if( !NewContext )
+    {
+        debugf( NAME_Warning, TEXT("Generic audio: failed to create libxmp context for %s."), MusicName ? MusicName : TEXT("<unknown>") );
+        return 0;
+    }
+    INT Result = xmp_load_module_from_memory( NewContext, LoadChunk->Data, LoadChunk->DataLength );
+    if( Result != 0 )
+    {
+        xmp_free_context( NewContext );
+        NewContext = NULL;
+        debugf( NAME_Warning, TEXT("Generic audio: libxmp failed to load music %s (err=%i)."), MusicName ? MusicName : TEXT("<unknown>"), Result );
+    }
+
+    AudioLock(&MusicMutex);
     if( MusicContext )
     {
         if( MusicPlayerStarted )
@@ -460,27 +478,11 @@ UBOOL LoadMusic( MemChunk* LoadChunk, const TCHAR* MusicName )
         }
         xmp_release_module( MusicContext );
         xmp_free_context( MusicContext );
-        MusicContext = NULL;
     }
-
-    MusicContext = xmp_create_context();
-    if( !MusicContext )
-    {
-        AUnlock;
-        debugf( NAME_Warning, TEXT("Generic audio: failed to create libxmp context for %s."), MusicName ? MusicName : TEXT("<unknown>") );
+    MusicContext = NewContext;
+    AudioUnlock(&MusicMutex);
+    if( !NewContext )
         return 0;
-    }
-
-    INT Result = xmp_load_module_from_memory( MusicContext, LoadChunk->Data, LoadChunk->DataLength );
-    if( Result != 0 )
-    {
-        xmp_free_context( MusicContext );
-        MusicContext = NULL;
-        AUnlock;
-        debugf( NAME_Warning, TEXT("Generic audio: libxmp failed to load music %s (err=%i)."), MusicName ? MusicName : TEXT("<unknown>"), Result );
-        return 0;
-    }
-    AUnlock;
 
     debugf( NAME_DevMusic, TEXT("Generic audio: loaded music %s (%i bytes)."), MusicName ? MusicName : TEXT("<unknown>"), LoadChunk->DataLength );
     return 1;
@@ -493,7 +495,7 @@ UBOOL LoadMusic( MemChunk* LoadChunk, const TCHAR* MusicName )
 UBOOL UnloadMusic()
 {
 #if GENERIC_AUDIO_WITH_LIBXMP
-    ALock;
+    AudioLock(&MusicMutex);
     if( MusicContext )
     {
         if( MusicPlayerStarted )
@@ -506,7 +508,7 @@ UBOOL UnloadMusic()
         MusicContext = NULL;
     }
     FreeMusicDecodeBuffer();
-    AUnlock;
+    AudioUnlock(&MusicMutex);
 #endif
     return 1;
 }
@@ -515,10 +517,10 @@ UBOOL StartMusic( INT Section )
 {
 #if GENERIC_AUDIO_WITH_LIBXMP
     CheckAudioLib(0);
-    ALock;
+    AudioLock(&MusicMutex);
     if( !MusicContext )
     {
-        AUnlock;
+        AudioUnlock(&MusicMutex);
         return 0;
     }
     if( MusicPlayerStarted )
@@ -529,14 +531,14 @@ UBOOL StartMusic( INT Section )
     INT Result = xmp_start_player( MusicContext, AudioRate, 0 );
     if( Result != 0 )
     {
-        AUnlock;
+        AudioUnlock(&MusicMutex);
         debugf( NAME_Warning, TEXT("Generic audio: libxmp failed to start player (err=%i)."), Result );
         return 0;
     }
     MusicPlayerStarted = 1;
     if( Section != 255 )
         xmp_set_position( MusicContext, Section );
-    AUnlock;
+    AudioUnlock(&MusicMutex);
     return 1;
 #else
     return 0;
@@ -546,13 +548,13 @@ UBOOL StartMusic( INT Section )
 UBOOL StopMusic()
 {
 #if GENERIC_AUDIO_WITH_LIBXMP
-    ALock;
+    AudioLock(&MusicMutex);
     if( MusicContext && MusicPlayerStarted )
     {
         xmp_end_player( MusicContext );
         MusicPlayerStarted = 0;
     }
-    AUnlock;
+    AudioUnlock(&MusicMutex);
 #endif
     return 1;
 }
@@ -560,10 +562,10 @@ UBOOL StopMusic()
 UBOOL SetMusicPosition( INT Section )
 {
 #if GENERIC_AUDIO_WITH_LIBXMP
-    ALock;
+    AudioLock(&MusicMutex);
     if( MusicContext && MusicPlayerStarted && Section != 255 )
         xmp_set_position( MusicContext, Section );
-    AUnlock;
+    AudioUnlock(&MusicMutex);
 #endif
     return 1;
 }
@@ -577,7 +579,73 @@ UBOOL IsMusicPlaying()
 #endif
 }
 
+#if GENERIC_AUDIO_WITH_LIBXMP
+// Lets each ear hear some of the other side's bass and midrange, as with speakers, so
+// instruments panned hard to one side are less tiring on headphones. Bauer's circuit
+// with 700 Hz and 6 dB, the usual middle setting; mono sound keeps its level.
+static void CrossfeedMusic( SWORD* Samples, INT Frames )
+{
+    static INT   Rate = 0;
+    static FLOAT LowIn, LowBack, HighIn, HighPrev, HighBack, Gain;
+    static FLOAT Low[2], High[2], Prev[2];
+    if( Rate != AudioRate )
+    {
+        Rate = AudioRate;
+        const FLOAT Feed   = 6.f, Cut = 700.f;
+        const FLOAT LowDb  = Feed * -5.f/6.f - 3.f;
+        const FLOAT LowG   = appPow( 10.f, LowDb/20.f );
+        const FLOAT HighG  = 1.f - appPow( 10.f, (Feed/6.f - 3.f)/20.f );
+        const FLOAT HighCut = Cut * appPow( 2.f, (LowDb - 20.f*appLoge(HighG)/appLoge(10.f))/12.f );
+        LowBack  = appExp( -2.f*PI*Cut/Rate );
+        LowIn    = LowG * (1.f - LowBack);
+        HighBack = appExp( -2.f*PI*HighCut/Rate );
+        HighIn   = 1.f - HighG * (1.f - HighBack);
+        HighPrev = -HighBack;
+        Gain     = 1.f / (1.f - HighG + LowG);
+        appMemset( Low, 0, sizeof(Low) );
+        appMemset( High, 0, sizeof(High) );
+        appMemset( Prev, 0, sizeof(Prev) );
+    }
+    for( INT i=0; i<Frames; i++, Samples+=2 )
+    {
+        for( INT c=0; c<2; c++ )
+        {
+            const FLOAT In = Samples[c];
+            Low[c]  = LowIn*In + LowBack*Low[c];
+            High[c] = HighIn*In + HighPrev*Prev[c] + HighBack*High[c];
+            Prev[c] = In;
+        }
+        Samples[0] = ClampMusicSample( (INT)((High[0] + Low[1]) * Gain) );
+        Samples[1] = ClampMusicSample( (INT)((High[1] + Low[0]) * Gain) );
+    }
+}
+
+// Effects and music can add up to twice full scale. Above 3/4 of it the level is bent
+// smoothly instead of cut off, which would crackle.
+static inline SWORD SoftClip( INT Value, INT& Over )
+{
+    const INT Knee = 24576, Room = AUDIO_MAXSAMPLE16 - Knee;
+    const INT Size = Value < 0 ? -Value : Value;
+    if( Size <= Knee )
+        return (SWORD)Value;
+    if( Size > AUDIO_MAXSAMPLE16 )
+        Over++;
+    const FLOAT Excess = (FLOAT)(Size - Knee) / Room;
+    const INT Result = Knee + (INT)(Room * Excess / (1.f + Excess));
+    return (SWORD)(Value < 0 ? -Result : Result);
+}
+#endif
+
+static void MixMusicLocked();
+
 void MixMusicIntoBuffer()
+{
+    AudioLock(&MusicMutex);
+    MixMusicLocked();
+    AudioUnlock(&MusicMutex);
+}
+
+static void MixMusicLocked()
 {
 #if GENERIC_AUDIO_WITH_LIBXMP
     if( !MusicContext || !MusicPlayerStarted || AudioPaused || !(AudioFormat & AUDIO_16BIT) || MusicVolume <= 0 || !MixBuffer )
@@ -613,6 +681,10 @@ void MixMusicIntoBuffer()
             return;
     }
 
+    if( OutputChannels == 2 && ALHeadphones() )
+        CrossfeedMusic( MusicDecodeBuffer, Frames );
+
+    INT Over = 0;
     SWORD* Dst = (SWORD*)MixBuffer;
     INT VolumeAdjust = Clamp( MusicVolume * 2, AUDIO_MINVOLUME, AUDIO_MAXVOLUME );
     for( INT i=0; i<Frames; i++ )
@@ -621,14 +693,16 @@ void MixMusicIntoBuffer()
         INT Right = (MusicDecodeBuffer[i*2+1] * VolumeAdjust) / AUDIO_MAXVOLUME;
         if( OutputChannels == 2 )
         {
-            Dst[i*2+0] = ClampMusicSample( (INT)Dst[i*2+0] + Left  );
-            Dst[i*2+1] = ClampMusicSample( (INT)Dst[i*2+1] + Right );
+            Dst[i*2+0] = SoftClip( (INT)Dst[i*2+0] + Left,  Over );
+            Dst[i*2+1] = SoftClip( (INT)Dst[i*2+1] + Right, Over );
         }
         else
         {
             Dst[i] = ClampMusicSample( (INT)Dst[i] + ((Left + Right) / 2) );
         }
     }
+    if( Over )
+        AudioStatsClipped( Over );
 #endif
 }
 

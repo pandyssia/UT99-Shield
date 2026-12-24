@@ -4,7 +4,7 @@
 	The menu settings (UGenericAudioSubsystem) drive this. For tests, these system
 	properties override them, live:
 	  debug.ut99.openal            0 original mixer, 1 OpenAL Soft
-	  debug.ut99.openal_mode       0 speakers, 1 headphones light, 2 headphones full
+	  debug.ut99.openal_mode       0 speakers, 1 headphones, 2 headphones HQ
 	  debug.ut99.openal_reverb     0 off, 1 map rooms, 2 always
 	  debug.ut99.openal_occlusion  0 off, 1 on
 	  debug.ut99.audio_stats       1 logs mixer CPU time every 10 s, tag UT99Audio
@@ -14,6 +14,7 @@
 #if defined(__ANDROID__)
 #include <dlfcn.h>
 #include <jni.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,6 +76,10 @@ static FLOAT  MuffleOf( INT VoiceIndex );
 static UBOOL  StatsOn = 0;
 static INT    StatsBlocks = 0;
 static double StatsStart, StatsMid, StatsEffects, StatsMusic, StatsPeak;
+static INT    StatsLate = 0, StatsClipped = 0;
+// Written by the game thread; a torn read only spoils one line of statistics.
+static volatile INT   GameFrames = 0, GameSlow = 0;
+static volatile FLOAT GameUpdate = 0.f, GameUpdatePeak = 0.f, GameFramePeak = 0.f;
 
 static double ThreadCpuSeconds()
 {
@@ -98,6 +103,34 @@ void AudioStatsEffectsDone()
 {
 	if( StatsOn )
 		StatsMid = ThreadCpuSeconds();
+}
+
+void AudioStatsLateBlock()
+{
+	StatsLate++;
+}
+
+void AudioStatsClipped( INT Samples )
+{
+	StatsClipped += Samples;
+}
+
+void AudioStatsUpdate( DOUBLE Seconds )
+{
+	static DOUBLE Last = 0.0;
+	const DOUBLE Now = appSeconds();
+	const FLOAT Frame = Last > 0.0 ? (FLOAT)(Now - Last) : 0.f;
+	Last = Now;
+	if( !StatsOn )
+		return;
+	GameFrames = GameFrames + 1;
+	GameUpdate = GameUpdate + (FLOAT)Seconds;
+	if( Seconds > GameUpdatePeak )
+		GameUpdatePeak = (FLOAT)Seconds;
+	if( Frame > GameFramePeak )
+		GameFramePeak = Frame;
+	if( Frame > 0.025f )
+		GameSlow = GameSlow + 1;
 }
 
 void AudioStatsEnd()
@@ -131,9 +164,16 @@ void AudioStatsEnd()
 			ALActive() ? "OpenAL" : "original",
 			100.0 * StatsEffects / (StatsBlocks * Block), 100.0 * StatsPeak / Block,
 			100.0 * StatsMusic / (StatsBlocks * Block), Playing, Muffled, Frames );
+		const INT GF = Max( 1, (INT)GameFrames );
+		ALLOG( "  late blocks %i, samples over full scale %i; game thread: sound update %.3f ms (peak %.2f), %.1f fps, %i frames over 25 ms, longest %.0f ms",
+			StatsLate, StatsClipped, 1000.f * GameUpdate / GF, 1000.f * GameUpdatePeak,
+			GF / (StatsBlocks * Block), (INT)GameSlow, 1000.f * GameFramePeak );
 	}
 	StatsBlocks = 0;
 	StatsEffects = StatsMusic = StatsPeak = 0.0;
+	StatsLate = StatsClipped = 0;
+	GameFrames = GameSlow = 0;
+	GameUpdate = GameUpdatePeak = GameFramePeak = 0.f;
 	StatsOn = AudioOption( "debug.ut99.audio_stats", 0 ) != 0;
 }
 
@@ -189,8 +229,15 @@ AL_FUNCTIONS(AL_DECLARE)
 #undef AL_DECLARE
 
 /*------------------------------------------------------------------------------------
-	State. Guarded by the audio lock.
+	State. Used by the game thread, except where noted.
+
+	The mixer thread renders under RenderLock alone. The game thread holds the audio
+	lock while it updates all sounds, and OpenAL Soft allows source and buffer calls
+	during rendering, so neither thread waits for the other. RenderLock is for what
+	OpenAL Soft does not allow: destroying the device or context while it renders.
 ------------------------------------------------------------------------------------*/
+
+static pthread_mutex_t RenderLock = PTHREAD_MUTEX_INITIALIZER;
 
 static void*       Library     = NULL;
 static ALCdevice*  Device      = NULL;
@@ -202,13 +249,21 @@ static ALuint      Filter      = 0;			// Copied by a source when it is assigned.
 static FLOAT       Muffles[AUDIO_TOTALVOICES];
 static UBOOL       ReverbOn    = 0;
 static FLOAT       ReverbVolume = 1.f;
-static INT         Output      = ALOUT_Speakers;
-static INT         WantOutput  = ALOUT_Speakers;
-static INT         ListenerVolume = -1;
+static volatile INT Output     = ALOUT_Speakers;	// Changed by the mixer thread.
+static volatile INT WantOutput = ALOUT_Speakers;
+static INT         ListenerVolume = -1;				// Mixer thread.
 
-// Added to our build of OpenAL Soft (tools/openal-hrtf-mode.patch): "hrtf-mode" is
-// otherwise read from the config file only once.
-static void (*SetHrtfMode)( int Ambi1 ) = NULL;
+// Added to our build of OpenAL Soft (tools/openal-hrtf-mode.patch): "hrtf-mode" and
+// "hrtf-size" are otherwise read from the config file only once.
+static void (*SetHrtf)( int Order, int Size ) = NULL;
+
+// Both headphone modes filter every sound on its own (order 0). The standard one uses
+// half the filter length.
+static void ChooseHrtf()
+{
+	if( SetHrtf )
+		SetHrtf( 0, Output == ALOUT_HeadphonesHQ ? 0 : 32 );
+}
 
 // Unreal units per metre: a player is 78 units tall.
 static const FLOAT UnitsPerMetre = 43.f;
@@ -227,6 +282,11 @@ UBOOL ALActive()
 	return Context != NULL;
 }
 
+UBOOL ALHeadphones()
+{
+	return Context != NULL && Output != ALOUT_Speakers;
+}
+
 static void FillAttributes( ALCint* Attr )
 {
 	INT i = 0;
@@ -243,7 +303,7 @@ static void LogOutputMode()
 	ALCint Mode = 0;
 	palcGetIntegerv( Device, ALC_OUTPUT_MODE_SOFT, 1, &Mode );
 	ALLOG( "OpenAL output mode: %s", Mode == ALC_STEREO_BASIC_SOFT ? "speakers" : Mode != ALC_STEREO_HRTF_SOFT ? "other" :
-		Output == ALOUT_HeadphonesFull ? "headphones (full HRTF)" : "headphones (light)" );
+		Output == ALOUT_HeadphonesHQ ? "headphones HQ" : "headphones" );
 }
 
 // The resampler can only be chosen in OpenAL Soft's own config file, which it reads
@@ -371,7 +431,7 @@ UBOOL ALStartup( INT OutputMode )
 	#undef AL_LOAD
 	if( !Ok )
 		return 0;
-	SetHrtfMode = (void (*)(int))dlsym( Library, "ut99SetHrtfAmbi1" );
+	SetHrtf = (void (*)(int,int))dlsym( Library, "ut99SetHrtf" );
 
 	Device = palcLoopbackOpenDeviceSOFT( NULL );
 	if( !Device )
@@ -380,8 +440,7 @@ UBOOL ALStartup( INT OutputMode )
 		return 0;
 	}
 	Output = WantOutput;
-	if( SetHrtfMode )
-		SetHrtfMode( Output != ALOUT_HeadphonesFull );
+	ChooseHrtf();
 	ALCint Attr[16];
 	FillAttributes( Attr );
 	ALCcontext* NewContext = NULL;
@@ -404,9 +463,9 @@ UBOOL ALStartup( INT OutputMode )
 	SetupEffects();
 	const ALenum Error = palGetError();
 	// The mixer thread uses OpenAL from here on.
-	ALock;
+	pthread_mutex_lock( &RenderLock );
 	Context = NewContext;
-	AUnlock;
+	pthread_mutex_unlock( &RenderLock );
 	ALLOG( "OpenAL Soft active: %s, %i Hz, setup error 0x%x", palGetString( AL_VERSION ), AudioRate, Error );
 	LogOutputMode();
 	return 1;
@@ -417,10 +476,10 @@ void ALShutdown()
 	if( !Context )
 		return;
 	// The mixer thread checks Context with the lock held.
-	ALock;
+	pthread_mutex_lock( &RenderLock );
 	ALCcontext* OldContext = Context;
 	Context = NULL;
-	AUnlock;
+	pthread_mutex_unlock( &RenderLock );
 	for( INT i=0; i<AUDIO_TOTALVOICES; i++ )
 		if( Sources[i] )
 			palDeleteSources( 1, &Sources[i] );
@@ -505,7 +564,8 @@ static ALuint SourceOf( Voice* InVoice )
 	return Context && InVoice ? Sources[InVoice - Voices] : 0;
 }
 
-// Walls take away treble first. The echo of a muffled sound is muffled too.
+// Walls take away treble first. The echo reaches the listener around the wall, so it
+// loses less; that keeps a shot audible when its direct sound is blocked.
 static void SetMuffle( INT VoiceIndex, FLOAT Muffle )
 {
 	Muffle = Clamp( Muffle, 0.f, 1.f );
@@ -516,12 +576,18 @@ static void SetMuffle( INT VoiceIndex, FLOAT Muffle )
 	const ALuint Source = Sources[VoiceIndex];
 	if( Muffle > 0.f )
 	{
-		palFilterf( Filter, AL_LOWPASS_GAIN,   1.f - 0.4f  * Muffle );
-		palFilterf( Filter, AL_LOWPASS_GAINHF, 1.f - 0.85f * Muffle );
+		palFilterf( Filter, AL_LOWPASS_GAIN,   1.f - 0.3f * Muffle );
+		palFilterf( Filter, AL_LOWPASS_GAINHF, 1.f - 0.7f * Muffle );
+		palSourcei( Source, AL_DIRECT_FILTER, (ALint)Filter );
+		palFilterf( Filter, AL_LOWPASS_GAIN,   1.f - 0.15f * Muffle );
+		palFilterf( Filter, AL_LOWPASS_GAINHF, 1.f - 0.35f * Muffle );
+		palSource3i( Source, AL_AUXILIARY_SEND_FILTER, (ALint)ReverbSlot, 0, (ALint)Filter );
 	}
-	const ALint Use = Muffle > 0.f ? (ALint)Filter : AL_FILTER_NULL;
-	palSourcei( Source, AL_DIRECT_FILTER, Use );
-	palSource3i( Source, AL_AUXILIARY_SEND_FILTER, (ALint)ReverbSlot, 0, Use );
+	else
+	{
+		palSourcei( Source, AL_DIRECT_FILTER, AL_FILTER_NULL );
+		palSource3i( Source, AL_AUXILIARY_SEND_FILTER, (ALint)ReverbSlot, 0, AL_FILTER_NULL );
+	}
 }
 
 static void SetParams( ALuint Source, const ALVoiceParams& P )
@@ -533,8 +599,7 @@ static void SetParams( ALuint Source, const ALVoiceParams& P )
 	palSourcef( Source, AL_GAIN, Max( P.Volume, 0.f ) );
 	palSourcef( Source, AL_MAX_DISTANCE, Radius );
 	palSourcef( Source, AL_PITCH, Clamp( P.Pitch, 0.05f, 8.f ) );
-	// Sounds closer than a tenth of their range spread out instead of jumping sides.
-	palSourcef( Source, AL_SOURCE_RADIUS, 0.1f * Radius );
+	palSourcef( Source, AL_SOURCE_RADIUS, Max( P.Spread, 0.f ) );
 }
 
 Voice* ALStartVoice( INT VoiceIndex, Sample* InSample, const ALVoiceParams& Params )
@@ -623,8 +688,23 @@ void ALUpdatePlayPosition( Voice* InVoice )
 
 void ALBeginUpdates()
 {
-	if( Context )
-		palDeferUpdatesSOFT();
+	if( !Context )
+		return;
+	for( INT i=0; i<SampleVoices; i++ )
+	{
+		Voice& V = Voices[i];
+		if( Sources[i] && (V.State & VOICE_ACTIVE) && !(V.State & VOICE_FINISHED) )
+		{
+			ALint State = AL_STOPPED;
+			palGetSourcei( Sources[i], AL_SOURCE_STATE, &State );
+			if( State == AL_STOPPED )
+			{
+				V.State |= VOICE_FINISHED;
+				V.State &= ~VOICE_ACTIVE;
+			}
+		}
+	}
+	palDeferUpdatesSOFT();
 }
 
 void ALEndUpdates()
@@ -654,8 +734,7 @@ void ALMixerThreadStart()
 static void ApplyOutput()
 {
 	Output = WantOutput;
-	if( SetHrtfMode )
-		SetHrtfMode( Output != ALOUT_HeadphonesFull );
+	ChooseHrtf();
 	ALCint Attr[16];
 	FillAttributes( Attr );
 	if( !palcResetDeviceSOFT( Device, Attr ) )
@@ -663,37 +742,24 @@ static void ApplyOutput()
 	LogOutputMode();
 }
 
-// Call with the audio lock held.
-void ALRender( void* Buffer, INT Bytes )
+UBOOL ALRender( void* Buffer, INT Bytes )
 {
 	const INT Frames = Bytes / (INT)(2 * sizeof(SWORD));
-	if( !Context || Frames <= 0 )
-		return;
-
-	if( Output != WantOutput )
-		ApplyOutput();
-	if( SampleVolume != ListenerVolume )
+	pthread_mutex_lock( &RenderLock );
+	const UBOOL Active = Context != NULL;
+	if( Active && Frames > 0 )
 	{
-		ListenerVolume = SampleVolume;
-		palListenerf( AL_GAIN, LevelMatch * SampleVolume / 127.f );
-	}
-
-	palcRenderSamplesSOFT( Device, Buffer, Frames );
-
-	for( INT i=0; i<SampleVoices; i++ )
-	{
-		Voice& V = Voices[i];
-		if( Sources[i] && (V.State & VOICE_ACTIVE) && !(V.State & VOICE_FINISHED) )
+		if( Output != WantOutput )
+			ApplyOutput();
+		if( SampleVolume != ListenerVolume )
 		{
-			ALint State = AL_STOPPED;
-			palGetSourcei( Sources[i], AL_SOURCE_STATE, &State );
-			if( State == AL_STOPPED )
-			{
-				V.State |= VOICE_FINISHED;
-				V.State &= ~VOICE_ACTIVE;
-			}
+			ListenerVolume = SampleVolume;
+			palListenerf( AL_GAIN, LevelMatch * SampleVolume / 127.f );
 		}
+		palcRenderSamplesSOFT( Device, Buffer, Frames );
 	}
+	pthread_mutex_unlock( &RenderLock );
+	return Active;
 }
 
 #else
@@ -718,9 +784,13 @@ void	ALUpdatePlayPosition( Voice* ) {}
 void	ALBeginUpdates() {}
 void	ALEndUpdates() {}
 void	ALMixerThreadStart() {}
-void	ALRender( void*, INT ) {}
+UBOOL	ALRender( void*, INT ) { return 0; }
+UBOOL	ALHeadphones() { return 0; }
 void	AudioStatsBegin() {}
 void	AudioStatsEffectsDone() {}
 void	AudioStatsEnd() {}
+void	AudioStatsLateBlock() {}
+void	AudioStatsClipped( INT ) {}
+void	AudioStatsUpdate( DOUBLE ) {}
 
 #endif
