@@ -34,6 +34,7 @@ There are no published downloads: build the APK yourself ([Building](#building))
 ## Requirements
 
 - A 32-bit ARM CPU with NEON-VFPv4 and integer divide (Cortex-A15 or later). Older CPUs, such as the OUYA's Cortex-A9, crash unless you build with `UT99_SHIELD_K1_TUNE=OFF`.
+- Android 7.0 (API 24) or later.
 - Tested on the Shield Tablet (Android 7.0, 1920x1200) only.
 
 ## Install
@@ -78,7 +79,7 @@ Android system properties: `adb shell setprop <name> <value>`, then restart the 
 
 GitHub Actions (`.github/workflows/build.yml`) builds the release APK on every push and pull request and uploads it as `UT99-Shield-apk`. It signs with the `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` secrets (first key; key password equals store password); without them the APK is unsigned.
 
-Locally: Android SDK, NDK 23.2.8568313 and CMake 3.22.1, then `./gradlew buildNormalApk`. Flavors: [BUILD-FLAVORS.md](BUILD-FLAVORS.md). Build options such as `UT99_SHIELD_K1_TUNE` go in `externalNativeBuild.cmake` in `app/build.gradle`.
+Locally: Android SDK, NDK 27.3.13750724 (r27d) and CMake 3.22.1, then `./gradlew buildNormalApk`. Flavors: [BUILD-FLAVORS.md](BUILD-FLAVORS.md). Build options such as `UT99_SHIELD_K1_TUNE` go in `externalNativeBuild.cmake` in `app/build.gradle`.
 
 ## More documentation
 

@@ -2,14 +2,14 @@
 
 The project contains two platform flavors from one shared Java/JNI/native codebase.
 
-- `normal`: standard Android + OUYA, application ID `com.ast.ut99`, minSdk 16.
+- `normal`: standard Android, application ID `com.ast.ut99`, minSdk 24. NDK r27 supports API 21 and up, so Android 4.x (OUYA) no longer works.
 - `automotive`: Android Automotive OS, application ID `com.ast.ut99android`.
 
-`automotiveDebug` is intentionally disabled. This leaves `normalDebug` as the only debug/run variant, so a fresh Android Studio import and the normal Run/Play workflow use the standard Android/OUYA build by default.
+`automotiveDebug` is intentionally disabled. This leaves `normalDebug` as the only debug/run variant, so a fresh Android Studio import and the normal Run/Play workflow use the standard Android build by default.
 
 ## Build commands
 
-Normal Android / OUYA APK:
+Normal Android APK:
 
 ```text
 ./gradlew buildNormalApk

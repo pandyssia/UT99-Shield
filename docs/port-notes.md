@@ -69,6 +69,11 @@ Branch `k1-profile` (not for merge): the profiler restored, CI variants (`.githu
 - The map-load preload has not been measured: no figures for load time, memory or how much stutter it removes.
 - Ideas, not planned: cap actor lights, stronger mesh LOD, throttle bot sight checks and pathfinding.
 
+## Compiler
+NDK r27d (Clang 18) since 2026-12-24, r23 before. Needed `ALooper_pollOnce` in SDL's `SDL_androidsensor.c` (`ALooper_pollAll` was removed) and minSdk 24 (r27 supports 21 and up). Speed is the same (`measured`, CityIntro, two runs each): game thread 42.1 to 43.1% of a core with r23, 42.3 to 42.6% with r27; render thread 31 to 32% with both.
+
+Open: `ensureAndroidBrightness` (`UT99Paths.java`) appends another `Brightness=0.5` block to `AndroidUT99.ini` at every start, although the key is there. `String.matches` appears to return false on the tablet; cause not found. It may undo a brightness set in the menu (not tested).
+
 ## Audio
 
 ### Latency

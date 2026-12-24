@@ -7,11 +7,8 @@ android {
     namespace 'com.ast.ut99'
     compileSdk 35
 
-    // NDK r23 is the last NDK release that supports Android Jelly Bean
-    // (API 16-18). Pin it explicitly so a newer locally installed NDK does
-    // not silently raise the native minimum to API 19/21 and break OUYA.
-    // arm64-v8a is automatically built with its architectural minimum API 21.
-    ndkVersion '23.2.8568313'
+    // NDK r27 (Clang 18), also used for OpenAL Soft. It supports API 21 and up.
+    ndkVersion '27.3.13750724'
 
     // AGP 8 disables BuildConfig generation by default; UT99 reads VERSION_NAME from it.
     buildFeatures {
@@ -20,11 +17,11 @@ android {
 
     flavorDimensions 'platform'
     productFlavors {
-        // Default Android/OUYA build. minSdk 16 keeps Android 4.1.2 / OUYA compatibility.
+        // Shield Tablet build (Android 7.0).
         normal {
             dimension 'platform'
             applicationId 'com.ast.ut99'
-            minSdk 16
+            minSdk 24
         }
 
         // Dedicated Google Play / Android Automotive OS package.
@@ -33,8 +30,6 @@ android {
             applicationId 'com.ast.ut99android'
             // Google Play automatic protection requires API 24 or higher.
             // Every Play-enabled AAOS car runs Android 9 (API 28) or newer.
-            // Keeping this separate prevents the AAOS artifact from inheriting
-            // the Jelly Bean native baseline needed only by Normal/OUYA.
             minSdk 24
         }
     }
@@ -49,7 +44,6 @@ android {
                 applicationIdSuffix '.dev'
                 versionNameSuffix '-dev'
                 signingConfig signingConfigs.debug
-                manifestPlaceholders.appLabel = 'UT99 dev'
             }
         }
     }
@@ -106,7 +100,7 @@ android {
     }
 }
 
-// Android Studio should always default to the normal Android/OUYA build when using Run/Play.
+// Android Studio should always default to the normal Android build when using Run/Play.
 // The Automotive flavor is release-only because its intended artifact is an AAB.
 androidComponents {
     beforeVariants(selector().all()) { variantBuilder ->
@@ -119,7 +113,7 @@ androidComponents {
 // Convenience tasks with explicit artifact intent.
 tasks.register('buildNormalApk') {
     group = 'build'
-    description = 'Builds the normal Android/OUYA debug APK.'
+    description = 'Builds the normal Android debug APK.'
     dependsOn 'assembleNormalDebug'
 }
 
