@@ -89,7 +89,7 @@ WAV loading (`Audio/Src/FormatWAV.cpp`): every read is bounded by the buffer. A 
 
 ### Missing versus the Windows driver (source reading, not measured)
 
-The Windows game uses `Galaxy.dll`; its source is not in this tree. The port uses Epic's simpler `GenericAudioSubsystem`. The gaps below are in `ut99dc-master.zip` too, not caused by this port. They apply to the original mixer; the OpenAL mixer (`docs/openal-soft.md`) adds pitch, Doppler, reverb and muffling.
+The Windows game uses `Galaxy.dll`; its source is not in this tree. The port uses Epic's simpler `GenericAudioSubsystem`. The gaps below are in the original ut99dc source (`git show 50495b2:third_party/ut99dc-master.zip`) too, not caused by this port. They apply to the original mixer; the OpenAL mixer (`docs/openal-soft.md`) adds pitch, Doppler, reverb and muffling.
 
 | Feature | State here |
 |---|---|
