@@ -293,7 +293,7 @@ Overdraw tends to hit bandwidth before the 4-ROP limit. These numbers set expect
 
 - EGL extension support: no-error context
 - `tegrastats` and `dumpsys SurfaceFlinger --latency` availability on this image
-- CUDA runtime on the production image
+- CUDA from inside an app process (the runtime itself is present, see `cpu-and-system.md`)
 - GPU clock steps below 852 MHz, how fast the GPU clock recovers after idling between frames, and thermal behavior under sustained load (busy clock and bandwidth are estimated in 2c)
 - Why 2x magnification of RGBA8 without mips cost more than with mips (1.88 vs 1.2 ms), and why D16 depth was faster with random depths than flat (phase 3)
 - Whether Vulkan memory type 1 (images only) differs from type 0 for sampling or rendering

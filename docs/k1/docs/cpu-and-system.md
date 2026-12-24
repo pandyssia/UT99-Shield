@@ -46,7 +46,19 @@ Format of each entry: **what to do.** Why. Exceptions. `evidence`. Entries are `
 - **Do not use VFP vector mode.** The A15 does not support it. `source-cited`
 - **Do not rewrite loops everywhere to count down or use 32-bit counters.** Only inside a profiled hot loop. `estimate`
 
+### Audio and helper processors
+- **Do not plan on the audio coprocessor (AVP with its Vector Coprocessor).** The datasheet (DS-06742-007v02, 1.2.6.1) lists resampling, reverb, FFT and 3D audio for it, but the installed firmware does not offer them. Checked with root, read-only, stock Android 7.0:
+  - `/dev/tegra_avpchannel` is `media:drmrpc 0660`, `/dev/tegra_audio_avpchannel` is `media:media 0660`: closed to apps. `observed`
+  - `/vendor/firmware/nvavp_*` is an OS, one audio program (12.8 KB), MP3 and AAC decoders and video decoders. No reverb, HRTF or filter program. `observed`
+  - The kernel interface (`include/linux/tegra_avp_audio.h`) has two PCM and two decode streams with a volume each; no pitch, position or effects. `source-cited`
+  - Nothing had it open and its `vcp` clock was off (game not running). `observed`
+  - Our effects would need new firmware for a unit with no public toolchain found. `estimate`
+- What reaches it is probably `MediaCodec` `OMX.Nvidia.{mp3,mp2,wma,eaacp}.decoder` (`estimate`). It does not help tracker music or effect mixing.
+- Audio hub mixers (DAM) are behind `/dev/snd` (`system:audio 0660`), closed to apps. Platform effects (`audio_effects.conf`) list only the stock Android bundle and reverb libraries, which run on the CPU. `observed`
+- VIC (2D scaling, blending), video encode/decode and ISP do nothing for game code. `knowledge`
+
 ## CUDA
-- **Confirm that a CUDA runtime exists on the device before adding a dependency.** `unverified`
+- **A CUDA runtime is on the stock Android 7.0 image:** `libcuda.so`, driver 8000, compute 3.2; `cuInit` and `cuCtxCreate` succeed from `adb shell`. It is in `public.libraries.txt`, so apps should be able to load it. `observed` (inside an app: `unverified`)
+- **Do not use it for audio or small per-frame jobs.** It shares the one GPU with rendering, and a result needs a round trip. `estimate`
 - **Do not use `__ldg`.** It is documented for compute capability 3.5; this GPU is 3.2. Check the generated SASS before using `-Xptxas -dlcm=cg`. `source-cited`
 - **Watch occupancy and register pressure.** There is only one SMX. Read limits from the device. Add bank-conflict padding only with profiler evidence. `knowledge`
