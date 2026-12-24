@@ -29,7 +29,7 @@ A fork of [Andiweli/UT99-Android](https://github.com/Andiweli/UT99-Android), bui
 - A **UT99 Data** icon imports your game data again, keeping saves and `.ini` settings.
 - Imports are safer: they don't truncate files, and newer game files (such as 436) are refused before anything changes.
 
-Download the APK from the [latest release](https://github.com/pandyssia/UT99-Shield/releases/latest).
+There are no published downloads: build the APK yourself ([Building](#building)).
 
 ## Requirements
 
