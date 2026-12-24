@@ -1,19 +1,20 @@
 /*=============================================================================
 	AudioOpenAL.cpp: optional OpenAL Soft effects mixer (UT99-Shield trial).
 
-	Switches (setprop, then restart the game unless marked live):
-	  debug.ut99.openal         0 original mixer (default), 1 OpenAL Soft
-	  debug.ut99.openal_mode    0 speakers, 1 headphones (full HRTF),
-	                            2 headphones light (ambi1; needs a restart).
-	                            0 <-> 1 is live.
-	  debug.ut99.openal_reverb  0 off, 1 medium room, 2 large hall,
-	                            3 alternate 1 and 2 every 2 s (room changes). Live.
-	  debug.ut99.audio_stats    1 logs mixer CPU time every 10 s, tag UT99Audio. Live.
+	The menu settings (UGenericAudioSubsystem) drive this. For tests, these system
+	properties override them, live:
+	  debug.ut99.openal            0 original mixer, 1 OpenAL Soft
+	  debug.ut99.openal_mode       0 speakers, 1 headphones light, 2 headphones full
+	  debug.ut99.openal_reverb     0 off, 1 map rooms, 2 always
+	  debug.ut99.openal_occlusion  0 off, 1 on
+	  debug.ut99.audio_stats       1 logs mixer CPU time every 10 s, tag UT99Audio
 =============================================================================*/
 
 // System headers first: the engine defines clock() as a macro.
 #if defined(__ANDROID__)
 #include <dlfcn.h>
+#include <jni.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -37,7 +38,28 @@
 
 #define ALLOG(...) __android_log_print( ANDROID_LOG_INFO, "UT99Audio", __VA_ARGS__ )
 
-static INT AudioProp( const char* Name, INT Default )
+void AudioLog( const char* Format, ... )
+{
+	va_list Args;
+	va_start( Args, Format );
+	__android_log_vprint( ANDROID_LOG_INFO, "UT99Audio", Format, Args );
+	va_end( Args );
+}
+
+// Written by the Android UI thread.
+static volatile UBOOL HeadphonesConnected = 0;
+
+extern "C" JNIEXPORT void JNICALL Java_com_ast_ut99_GameActivity_nativeAudioHeadphones( JNIEnv*, jclass, jboolean Connected )
+{
+	HeadphonesConnected = Connected ? 1 : 0;
+}
+
+UBOOL AudioHeadphonesConnected()
+{
+	return HeadphonesConnected;
+}
+
+INT AudioOption( const char* Name, INT Default )
 {
 	char Prop[PROP_VALUE_MAX] = {0};
 	if( __system_property_get( Name, Prop ) > 0 && Prop[0] )
@@ -49,6 +71,7 @@ static INT AudioProp( const char* Name, INT Default )
 	Mixer CPU statistics.
 ------------------------------------------------------------------------------------*/
 
+static FLOAT  MuffleOf( INT VoiceIndex );
 static UBOOL  StatsOn = 0;
 static INT    StatsBlocks = 0;
 static double StatsStart, StatsMid, StatsEffects, StatsMusic, StatsPeak;
@@ -95,19 +118,23 @@ void AudioStatsEnd()
 
 	if( StatsOn )
 	{
-		INT Playing = 0;
+		INT Playing = 0, Muffled = 0;
 		for( INT i=0; i<SampleVoices; i++ )
 			if( (Voices[i].State & VOICE_ACTIVE) && !(Voices[i].State & VOICE_FINISHED) )
+			{
 				Playing++;
+				if( MuffleOf( i ) > 0.f )
+					Muffled++;
+			}
 		const double Block = (double)Frames / AudioRate;
-		ALLOG( "%s: effects %.2f%% of a core (peak block %.1f%%), music %.2f%%, %i voices now, %i frames/block",
+		ALLOG( "%s: effects %.2f%% of a core (peak block %.1f%%), music %.2f%%, %i voices now (%i muffled), %i frames/block",
 			ALActive() ? "OpenAL" : "original",
 			100.0 * StatsEffects / (StatsBlocks * Block), 100.0 * StatsPeak / Block,
-			100.0 * StatsMusic / (StatsBlocks * Block), Playing, Frames );
+			100.0 * StatsMusic / (StatsBlocks * Block), Playing, Muffled, Frames );
 	}
 	StatsBlocks = 0;
 	StatsEffects = StatsMusic = StatsPeak = 0.0;
-	StatsOn = AudioProp( "debug.ut99.audio_stats", 0 ) != 0;
+	StatsOn = AudioOption( "debug.ut99.audio_stats", 0 ) != 0;
 }
 
 /*------------------------------------------------------------------------------------
@@ -146,11 +173,16 @@ void AudioStatsEnd()
 	X(LPALPROCESSUPDATESSOFT,        alProcessUpdatesSOFT) \
 	X(LPALGENEFFECTS,                alGenEffects) \
 	X(LPALDELETEEFFECTS,             alDeleteEffects) \
+	X(LPALGENFILTERS,                alGenFilters) \
+	X(LPALDELETEFILTERS,             alDeleteFilters) \
+	X(LPALFILTERI,                   alFilteri) \
+	X(LPALFILTERF,                   alFilterf) \
 	X(LPALEFFECTI,                   alEffecti) \
 	X(LPALEFFECTF,                   alEffectf) \
 	X(LPALGENAUXILIARYEFFECTSLOTS,   alGenAuxiliaryEffectSlots) \
 	X(LPALDELETEAUXILIARYEFFECTSLOTS, alDeleteAuxiliaryEffectSlots) \
-	X(LPALAUXILIARYEFFECTSLOTI,      alAuxiliaryEffectSloti)
+	X(LPALAUXILIARYEFFECTSLOTI,      alAuxiliaryEffectSloti) \
+	X(LPALAUXILIARYEFFECTSLOTF,      alAuxiliaryEffectSlotf)
 
 #define AL_DECLARE(Type,Name) static Type p##Name = NULL;
 AL_FUNCTIONS(AL_DECLARE)
@@ -165,12 +197,18 @@ static ALCdevice*  Device      = NULL;
 static ALCcontext* Context     = NULL;
 static ALuint      Sources[AUDIO_TOTALVOICES];
 static ALuint      ReverbSlot  = 0;
-static ALuint      Effects[3];			// None, medium room, large hall.
-static INT         ReverbIndex = 0;
-static UBOOL       Headphones  = 0;
+static ALuint      Effect      = 0;
+static ALuint      Filter      = 0;			// Copied by a source when it is assigned.
+static FLOAT       Muffles[AUDIO_TOTALVOICES];
+static UBOOL       ReverbOn    = 0;
+static FLOAT       ReverbVolume = 1.f;
+static INT         Output      = ALOUT_Speakers;
+static INT         WantOutput  = ALOUT_Speakers;
 static INT         ListenerVolume = -1;
-static INT         PollBlocks  = 0;
-static INT         PollCount   = 0;
+
+// Added to our build of OpenAL Soft (tools/openal-hrtf-mode.patch): "hrtf-mode" is
+// otherwise read from the config file only once.
+static void (*SetHrtfMode)( int Ambi1 ) = NULL;
 
 // Unreal units per metre: a player is 78 units tall.
 static const FLOAT UnitsPerMetre = 43.f;
@@ -179,18 +217,23 @@ static const FLOAT UnitsPerMetre = 43.f;
 // at 0.5, while OpenAL Soft's stereo decoder gives 0.596.
 static const FLOAT LevelMatch = 0.83f;
 
+static FLOAT MuffleOf( INT VoiceIndex )
+{
+	return Context && Sources[VoiceIndex] ? Muffles[VoiceIndex] : 0.f;
+}
+
 UBOOL ALActive()
 {
 	return Context != NULL;
 }
 
-static void FillAttributes( ALCint* Attr, UBOOL InHeadphones )
+static void FillAttributes( ALCint* Attr )
 {
 	INT i = 0;
 	Attr[i++] = ALC_FORMAT_CHANNELS_SOFT;    Attr[i++] = ALC_STEREO_SOFT;
 	Attr[i++] = ALC_FORMAT_TYPE_SOFT;        Attr[i++] = ALC_SHORT_SOFT;
 	Attr[i++] = ALC_FREQUENCY;               Attr[i++] = AudioRate;
-	Attr[i++] = ALC_OUTPUT_MODE_SOFT;        Attr[i++] = InHeadphones ? ALC_STEREO_HRTF_SOFT : ALC_STEREO_BASIC_SOFT;
+	Attr[i++] = ALC_OUTPUT_MODE_SOFT;        Attr[i++] = Output != ALOUT_Speakers ? ALC_STEREO_HRTF_SOFT : ALC_STEREO_BASIC_SOFT;
 	Attr[i++] = ALC_MAX_AUXILIARY_SENDS;     Attr[i++] = 1;
 	Attr[i++] = 0;
 }
@@ -199,13 +242,13 @@ static void LogOutputMode()
 {
 	ALCint Mode = 0;
 	palcGetIntegerv( Device, ALC_OUTPUT_MODE_SOFT, 1, &Mode );
-	ALLOG( "OpenAL output mode: %s", Mode == ALC_STEREO_HRTF_SOFT ? "headphones (HRTF)" :
-		Mode == ALC_STEREO_BASIC_SOFT ? "speakers" : "other" );
+	ALLOG( "OpenAL output mode: %s", Mode == ALC_STEREO_BASIC_SOFT ? "speakers" : Mode != ALC_STEREO_HRTF_SOFT ? "other" :
+		Output == ALOUT_HeadphonesFull ? "headphones (full HRTF)" : "headphones (light)" );
 }
 
-// The resampler and the HRTF method can only be chosen in OpenAL Soft's own
-// config file, which it reads once when first used.
-static void WriteConfig( INT OutputMode, INT Mode )
+// The resampler can only be chosen in OpenAL Soft's own config file, which it reads
+// once when first used.
+static void WriteConfig( INT OutputMode )
 {
 	const char* Dir = SDL_AndroidGetInternalStoragePath();
 	if( !Dir )
@@ -218,41 +261,73 @@ static void WriteConfig( INT OutputMode, INT Mode )
 		ALLOG( "Cannot write %s; using OpenAL Soft defaults", Path );
 		return;
 	}
-	fprintf( File, "[general]\nresampler = %s\nhrtf-mode = %s\nsources = 64\nslots = 2\n",
-		(OutputMode & AUDIO_COSINE) ? "spline" : "linear", Mode == 2 ? "ambi1" : "full" );
+	fprintf( File, "[general]\nresampler = %s\nsources = 64\nslots = 2\n",
+		(OutputMode & AUDIO_COSINE) ? "spline" : "linear" );
 	fclose( File );
 	setenv( "ALSOFT_CONF", Path, 1 );
 }
 
-static void SetupReverb()
+static void SetupEffects()
 {
-	palGenEffects( 3, Effects );
-	palEffecti( Effects[0], AL_EFFECT_TYPE, AL_EFFECT_NULL );
-	for( INT i=1; i<3; i++ )
-	{
-		const UBOOL Large = i==2;
-		palEffecti( Effects[i], AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB );
-		palEffectf( Effects[i], AL_EAXREVERB_DENSITY,           1.0f );
-		palEffectf( Effects[i], AL_EAXREVERB_DIFFUSION,         Large ? 1.0f  : 0.9f );
-		palEffectf( Effects[i], AL_EAXREVERB_GAIN,              0.32f );
-		palEffectf( Effects[i], AL_EAXREVERB_GAINHF,            Large ? 0.5f  : 0.6f );
-		palEffectf( Effects[i], AL_EAXREVERB_DECAY_TIME,        Large ? 4.0f  : 1.5f );
-		palEffectf( Effects[i], AL_EAXREVERB_DECAY_HFRATIO,     Large ? 0.5f  : 0.7f );
-		palEffectf( Effects[i], AL_EAXREVERB_REFLECTIONS_GAIN,  Large ? 0.1f  : 0.25f );
-		palEffectf( Effects[i], AL_EAXREVERB_REFLECTIONS_DELAY, Large ? 0.03f : 0.01f );
-		palEffectf( Effects[i], AL_EAXREVERB_LATE_REVERB_GAIN,  Large ? 1.0f  : 0.8f );
-		palEffectf( Effects[i], AL_EAXREVERB_LATE_REVERB_DELAY, Large ? 0.04f : 0.015f );
-	}
+	palGenFilters( 1, &Filter );
+	palFilteri( Filter, AL_FILTER_TYPE, AL_FILTER_LOWPASS );
+	palGenEffects( 1, &Effect );
 	palGenAuxiliaryEffectSlots( 1, &ReverbSlot );
-	ReverbIndex = 0;
+	palAuxiliaryEffectSlotf( ReverbSlot, AL_EFFECTSLOT_GAIN, 0.5f*ReverbVolume );
+	ReverbOn = 0;
 }
 
-static void ApplyReverb( INT Index )
+// A slot's gain ends at 1, so rooms are set twice as loud and the slot halves them.
+void ALSetReverbVolume( FLOAT Volume )
 {
-	if( Index == ReverbIndex || !ReverbSlot )
+	Volume = Clamp( Volume, 0.f, 2.f );
+	if( Volume == ReverbVolume )
 		return;
-	palAuxiliaryEffectSloti( ReverbSlot, AL_EFFECTSLOT_EFFECT, (ALint)Effects[Index] );
-	ReverbIndex = Index;
+	ReverbVolume = Volume;
+	if( !Context )
+		return;
+	ALock;
+	palAuxiliaryEffectSlotf( ReverbSlot, AL_EFFECTSLOT_GAIN, 0.5f*Volume );
+	AUnlock;
+}
+
+void ALSetReverb( const ALReverbRoom* Room )
+{
+	if( !Context || !ReverbSlot || (!Room && !ReverbOn) )
+		return;
+	ALock;
+	palGetError();
+	if( Room )
+	{
+		palEffecti( Effect, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB );
+		palEffectf( Effect, AL_EAXREVERB_DENSITY,             Clamp( Room->Density, 0.f, 1.f ) );
+		palEffectf( Effect, AL_EAXREVERB_DIFFUSION,           Clamp( Room->Diffusion, 0.f, 1.f ) );
+		palEffectf( Effect, AL_EAXREVERB_GAIN,                Clamp( 2.f*Room->Gain, 0.f, 1.f ) );	// See ALSetReverbVolume.
+		palEffectf( Effect, AL_EAXREVERB_GAINHF,              Clamp( Room->GainHF, 0.f, 1.f ) );
+		palEffectf( Effect, AL_EAXREVERB_DECAY_TIME,          Clamp( Room->DecayTime, 0.1f, 20.f ) );
+		palEffectf( Effect, AL_EAXREVERB_DECAY_HFRATIO,       Clamp( Room->DecayHFRatio, 0.1f, 2.f ) );
+		palEffectf( Effect, AL_EAXREVERB_REFLECTIONS_GAIN,    Clamp( Room->ReflectionsGain, 0.f, 3.16f ) );
+		palEffectf( Effect, AL_EAXREVERB_REFLECTIONS_DELAY,   Clamp( Room->ReflectionsDelay, 0.f, 0.3f ) );
+		palEffectf( Effect, AL_EAXREVERB_LATE_REVERB_GAIN,    Clamp( Room->LateGain, 0.f, 10.f ) );
+		palEffectf( Effect, AL_EAXREVERB_LATE_REVERB_DELAY,   Clamp( Room->LateDelay, 0.f, 0.1f ) );
+		palEffectf( Effect, AL_EAXREVERB_AIR_ABSORPTION_GAINHF, Clamp( Room->AirGainHF, 0.892f, 1.f ) );
+		palEffecti( Effect, AL_EAXREVERB_DECAY_HFLIMIT,       Room->DecayHFLimit ? AL_TRUE : AL_FALSE );
+	}
+	else
+	{
+		palEffecti( Effect, AL_EFFECT_TYPE, AL_EFFECT_NULL );
+	}
+	palAuxiliaryEffectSloti( ReverbSlot, AL_EFFECTSLOT_EFFECT, (ALint)Effect );
+	const ALenum Error = palGetError();
+	if( Error != AL_NO_ERROR )
+		ALLOG( "OpenAL reverb change failed: 0x%x", Error );
+	ReverbOn = Room != NULL;
+	AUnlock;
+}
+
+void ALSetOutput( INT InOutput )
+{
+	WantOutput = InOutput;
 }
 
 /*------------------------------------------------------------------------------------
@@ -261,19 +336,16 @@ static void ApplyReverb( INT Index )
 
 UBOOL ALStartup( INT OutputMode )
 {
-	StatsOn = AudioProp( "debug.ut99.audio_stats", 0 ) != 0;
+	StatsOn = AudioOption( "debug.ut99.audio_stats", 0 ) != 0;
 	if( Context )
 		return 1;
-	if( !AudioProp( "debug.ut99.openal", 0 ) )
-		return 0;
 	if( !(AudioFormat & AUDIO_STEREO) || !(AudioFormat & AUDIO_16BIT) )
 	{
 		ALLOG( "OpenAL needs 16-bit stereo output; using the original mixer" );
 		return 0;
 	}
 
-	const INT Mode = AudioProp( "debug.ut99.openal_mode", 0 );
-	WriteConfig( OutputMode, Mode );
+	WriteConfig( OutputMode );
 
 	if( !Library )
 		Library = dlopen( "libopenal.so", RTLD_NOW | RTLD_LOCAL );
@@ -299,6 +371,7 @@ UBOOL ALStartup( INT OutputMode )
 	#undef AL_LOAD
 	if( !Ok )
 		return 0;
+	SetHrtfMode = (void (*)(int))dlsym( Library, "ut99SetHrtfAmbi1" );
 
 	Device = palcLoopbackOpenDeviceSOFT( NULL );
 	if( !Device )
@@ -306,9 +379,11 @@ UBOOL ALStartup( INT OutputMode )
 		ALLOG( "OpenAL loopback device failed; using the original mixer" );
 		return 0;
 	}
-	Headphones = Mode != 0;
+	Output = WantOutput;
+	if( SetHrtfMode )
+		SetHrtfMode( Output != ALOUT_HeadphonesFull );
 	ALCint Attr[16];
-	FillAttributes( Attr, Headphones );
+	FillAttributes( Attr );
 	ALCcontext* NewContext = NULL;
 	if( palcIsRenderFormatSupportedSOFT( Device, AudioRate, ALC_STEREO_SOFT, ALC_SHORT_SOFT ) )
 		NewContext = palcCreateContext( Device, Attr );
@@ -326,31 +401,37 @@ UBOOL ALStartup( INT OutputMode )
 	palDistanceModel( AL_LINEAR_DISTANCE_CLAMPED );
 	palListenerf( AL_METERS_PER_UNIT, 1.f / UnitsPerMetre );
 	ListenerVolume = -1;
-	PollBlocks = PollCount = 0;
-	SetupReverb();
+	SetupEffects();
 	const ALenum Error = palGetError();
+	// The mixer thread uses OpenAL from here on.
+	ALock;
 	Context = NewContext;
+	AUnlock;
 	ALLOG( "OpenAL Soft active: %s, %i Hz, setup error 0x%x", palGetString( AL_VERSION ), AudioRate, Error );
 	LogOutputMode();
 	return 1;
 }
 
-// The mixer thread must have ended.
 void ALShutdown()
 {
 	if( !Context )
 		return;
+	// The mixer thread checks Context with the lock held.
+	ALock;
+	ALCcontext* OldContext = Context;
+	Context = NULL;
+	AUnlock;
 	for( INT i=0; i<AUDIO_TOTALVOICES; i++ )
 		if( Sources[i] )
 			palDeleteSources( 1, &Sources[i] );
 	appMemset( Sources, 0, sizeof(Sources) );
 	palDeleteAuxiliaryEffectSlots( 1, &ReverbSlot );
-	palDeleteEffects( 3, Effects );
-	ReverbSlot = 0;
+	palDeleteEffects( 1, &Effect );
+	palDeleteFilters( 1, &Filter );
+	ReverbSlot = Effect = Filter = 0;
 	palcMakeContextCurrent( NULL );
-	palcDestroyContext( Context );
+	palcDestroyContext( OldContext );
 	palcCloseDevice( Device );
-	Context = NULL;
 	Device = NULL;
 }
 
@@ -424,6 +505,25 @@ static ALuint SourceOf( Voice* InVoice )
 	return Context && InVoice ? Sources[InVoice - Voices] : 0;
 }
 
+// Walls take away treble first. The echo of a muffled sound is muffled too.
+static void SetMuffle( INT VoiceIndex, FLOAT Muffle )
+{
+	Muffle = Clamp( Muffle, 0.f, 1.f );
+	FLOAT& Last = Muffles[VoiceIndex];
+	if( Muffle == Last || (Abs(Muffle-Last) < 0.02f && Muffle > 0.f && Muffle < 1.f) )
+		return;
+	Last = Muffle;
+	const ALuint Source = Sources[VoiceIndex];
+	if( Muffle > 0.f )
+	{
+		palFilterf( Filter, AL_LOWPASS_GAIN,   1.f - 0.4f  * Muffle );
+		palFilterf( Filter, AL_LOWPASS_GAINHF, 1.f - 0.85f * Muffle );
+	}
+	const ALint Use = Muffle > 0.f ? (ALint)Filter : AL_FILTER_NULL;
+	palSourcei( Source, AL_DIRECT_FILTER, Use );
+	palSource3i( Source, AL_AUXILIARY_SEND_FILTER, (ALint)ReverbSlot, 0, Use );
+}
+
 static void SetParams( ALuint Source, const ALVoiceParams& P )
 {
 	const FLOAT Radius = Max( P.Radius, 1.f );
@@ -458,6 +558,7 @@ Voice* ALStartVoice( INT VoiceIndex, Sample* InSample, const ALVoiceParams& Para
 			// Reverb fades with distance like the sound itself.
 			palSourcef( Source, AL_ROOM_ROLLOFF_FACTOR, 1.f );
 			palSource3i( Source, AL_AUXILIARY_SEND_FILTER, (ALint)ReverbSlot, 0, AL_FILTER_NULL );
+			Muffles[VoiceIndex] = 0.f;
 		}
 	}
 
@@ -473,6 +574,7 @@ Voice* ALStartVoice( INT VoiceIndex, Sample* InSample, const ALVoiceParams& Para
 		palSourcei( Source, AL_BUFFER, (ALint)InSample->ALBuffer );
 		palSourcei( Source, AL_LOOPING, (InSample->Type & SAMPLE_LOOPED) ? AL_TRUE : AL_FALSE );
 		SetParams( Source, Params );
+		SetMuffle( VoiceIndex, Params.Muffle );
 		palSourcePlay( Source );
 	}
 	else
@@ -487,7 +589,10 @@ void ALUpdateVoice( Voice* InVoice, const ALVoiceParams& Params )
 {
 	ALock;
 	if( ALuint Source = SourceOf( InVoice ) )
+	{
 		SetParams( Source, Params );
+		SetMuffle( InVoice - Voices, Params.Muffle );
+	}
 	AUnlock;
 }
 
@@ -537,41 +642,25 @@ void ALMixerThreadStart()
 #if defined(__arm__)
 	// OpenAL Soft enables flush-to-zero on x86 only. Without it, fading reverb
 	// tails can run into slow denormal numbers.
-	if( Context )
-	{
-		unsigned int Fpscr;
-		__asm__ __volatile__( "vmrs %0, fpscr" : "=r"(Fpscr) );
-		Fpscr |= 1u << 24;
-		__asm__ __volatile__( "vmsr fpscr, %0" : : "r"(Fpscr) );
-	}
+	unsigned int Fpscr;
+	__asm__ __volatile__( "vmrs %0, fpscr" : "=r"(Fpscr) );
+	Fpscr |= 1u << 24;
+	__asm__ __volatile__( "vmsr fpscr, %0" : : "r"(Fpscr) );
 #endif
 }
 
-// Reads the live switches about once a second.
-static void PollSwitches( INT Frames )
+// Safe on this thread only: a loopback device has no thread of its own, so a reset
+// must not overlap alcRenderSamplesSOFT.
+static void ApplyOutput()
 {
-	if( ++PollBlocks < Max( 1, AudioRate / Frames ) )
-		return;
-	PollBlocks = 0;
-	PollCount++;
-
-	INT Reverb = Clamp( AudioProp( "debug.ut99.openal_reverb", 0 ), 0, 3 );
-	if( Reverb == 3 )
-		Reverb = 1 + ((PollCount / 2) & 1);
-	ApplyReverb( Reverb );
-
-	const UBOOL WantHeadphones = AudioProp( "debug.ut99.openal_mode", 0 ) != 0;
-	if( WantHeadphones != Headphones )
-	{
-		// Safe here only: a loopback device has no thread of its own, so this must
-		// not overlap alcRenderSamplesSOFT.
-		Headphones = WantHeadphones;
-		ALCint Attr[16];
-		FillAttributes( Attr, Headphones );
-		if( !palcResetDeviceSOFT( Device, Attr ) )
-			ALLOG( "OpenAL mode change failed: 0x%x", palcGetError( Device ) );
-		LogOutputMode();
-	}
+	Output = WantOutput;
+	if( SetHrtfMode )
+		SetHrtfMode( Output != ALOUT_HeadphonesFull );
+	ALCint Attr[16];
+	FillAttributes( Attr );
+	if( !palcResetDeviceSOFT( Device, Attr ) )
+		ALLOG( "OpenAL mode change failed: 0x%x", palcGetError( Device ) );
+	LogOutputMode();
 }
 
 // Call with the audio lock held.
@@ -581,7 +670,8 @@ void ALRender( void* Buffer, INT Bytes )
 	if( !Context || Frames <= 0 )
 		return;
 
-	PollSwitches( Frames );
+	if( Output != WantOutput )
+		ApplyOutput();
 	if( SampleVolume != ListenerVolume )
 	{
 		ListenerVolume = SampleVolume;
@@ -612,6 +702,12 @@ UBOOL	ALStartup( INT ) { return 0; }
 void	ALShutdown() {}
 UBOOL	ALActive() { return 0; }
 void	ALSetSpeedOfSound( FLOAT ) {}
+void	ALSetOutput( INT ) {}
+void	ALSetReverb( const ALReverbRoom* ) {}
+void	ALSetReverbVolume( FLOAT ) {}
+INT		AudioOption( const char*, INT Default ) { return Default; }
+void	AudioLog( const char*, ... ) {}
+UBOOL	AudioHeadphonesConnected() { return 0; }
 void	ALLoadSample( Sample* ) {}
 void	ALUnloadSample( Sample* ) {}
 Voice*	ALStartVoice( INT, Sample*, const ALVoiceParams& ) { return NULL; }

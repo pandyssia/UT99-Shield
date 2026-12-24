@@ -1,6 +1,7 @@
 /* UT99_ANDROID_V74_TOUCH_NATIVE_SCALE_FIX */
 package com.ast.ut99;
 
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.os.Bundle;
 import android.util.Log;
@@ -124,6 +125,7 @@ public class GameActivity extends SDLActivity {
 
     private static native boolean nativePrepareProcess(String dataRoot, String homeDir, String versionName);
     private static native void nativeAndroidTextV82(String text);
+    private static native void nativeAudioHeadphones(boolean connected); // AudioOpenAL.cpp
     private static native boolean nativeAndroidIsMenuV92(); // UT99_ANDROID_V92_TOUCH_OVERLAY
     private static native int nativeAndroidTouchUiStateRT(); // RETROTOUCH_BETA4_STATE_MACHINE_V2
 
@@ -239,6 +241,7 @@ public class GameActivity extends SDLActivity {
         applyUt99V65InitialNativeFontScaleConfig(androidIniCreatedV86);
         ut99V166EnsureResolutionModeConfig();
         super.onCreate(savedInstanceState);
+        startAudioRouteWatch();
         ut99V55ScheduleFixedSurface(); // v55 onCreate
         ut99V52ScheduleImmersive(); // v52 onCreate
         // UT99_ANDROID_V166J_BRANDING_ASSET_CLEANUP:
@@ -266,8 +269,53 @@ public class GameActivity extends SDLActivity {
         }
     }
 
+    // Sound Output "Auto": wired headphones and Bluetooth count as headphones; the
+    // built-in speakers, HDMI, docks and USB sound devices count as speakers.
+    private android.content.BroadcastReceiver audioRouteReceiver;
+
+    private void startAudioRouteWatch() {
+        if (audioRouteReceiver != null) return;
+        audioRouteReceiver = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context context, Intent intent) {
+                updateAudioRoute();
+                // Android lists a new device slightly after some of these broadcasts.
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                    @Override public void run() { updateAudioRoute(); }
+                }, 1500);
+            }
+        };
+        android.content.IntentFilter filter = new android.content.IntentFilter();
+        filter.addAction(Intent.ACTION_HEADSET_PLUG);
+        filter.addAction("android.media.AUDIO_BECOMING_NOISY");
+        filter.addAction("android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED");
+        registerReceiver(audioRouteReceiver, filter);
+        updateAudioRoute();
+    }
+
+    private void stopAudioRouteWatch() {
+        if (audioRouteReceiver == null) return;
+        try {
+            unregisterReceiver(audioRouteReceiver);
+        } catch (IllegalArgumentException ignored) {
+        }
+        audioRouteReceiver = null;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void updateAudioRoute() {
+        try {
+            android.media.AudioManager audio = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            boolean headphones = audio.isWiredHeadsetOn() || audio.isBluetoothA2dpOn();
+            nativeAudioHeadphones(headphones);
+            Log.i(TAG, "Audio route: " + (headphones ? "headphones" : "speakers"));
+        } catch (Throwable t) {
+            Log.w(TAG, "Audio route check failed", t);
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        stopAudioRouteWatch();
         final boolean finishing = isFinishing();
         try {
             if (ut99RetroTouchBridge != null) {

@@ -19,6 +19,8 @@ trap 'rm -rf "$WORK"' EXIT
 git init -q "$WORK/src"
 git -C "$WORK/src" fetch -q --depth 1 https://github.com/kcat/openal-soft.git "$COMMIT"
 git -C "$WORK/src" checkout -q FETCH_HEAD
+# Lets the game change the headphone method without a restart.
+git -C "$WORK/src" apply --ignore-whitespace "$ROOT/tools/openal-hrtf-mode.patch"
 
 "$BIN/cmake" -S "$WORK/src" -B "$WORK/build" -G Ninja \
   -DCMAKE_MAKE_PROGRAM="$BIN/ninja" \
@@ -46,5 +48,6 @@ OUT="$ROOT/app/src/main/jniLibs/armeabi-v7a"
 LIC="$ROOT/app/src/main/assets/licenses"
 mkdir -p "$LIC"
 cp "$WORK/src/COPYING" "$LIC/openal-soft-COPYING.txt"
-echo "OpenAL Soft $VERSION, unmodified. Source: https://github.com/kcat/openal-soft/tree/$COMMIT" > "$LIC/openal-soft-SOURCE.txt"
+echo "OpenAL Soft $VERSION with the change below. Source: https://github.com/kcat/openal-soft/tree/$COMMIT" > "$LIC/openal-soft-SOURCE.txt"
+cat "$ROOT/tools/openal-hrtf-mode.patch" >> "$LIC/openal-soft-SOURCE.txt"
 ls -l "$OUT/libopenal.so"

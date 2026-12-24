@@ -89,7 +89,7 @@ WAV loading (`Audio/Src/FormatWAV.cpp`): every read is bounded by the buffer. A 
 
 ### Missing versus the Windows driver (source reading, not measured)
 
-The Windows game uses `Galaxy.dll`; its source is not in this tree. The port uses Epic's simpler `GenericAudioSubsystem`. The gaps below are in `ut99dc-master.zip` too, not caused by this port.
+The Windows game uses `Galaxy.dll`; its source is not in this tree. The port uses Epic's simpler `GenericAudioSubsystem`. The gaps below are in `ut99dc-master.zip` too, not caused by this port. They apply to the original mixer; the OpenAL mixer (`docs/openal-soft.md`) adds pitch, Doppler, reverb and muffling.
 
 | Feature | State here |
 |---|---|
@@ -106,19 +106,26 @@ The Windows game uses `Galaxy.dll`; its source is not in this tree. The port use
 - Creative's EAX update (`Windows UT99 Install/EAX updates`, local, not in git, do not redistribute) has a patched `Galaxy.dll` (built from v436 paths), `EaxMan.dll` and 33 `.eal` files (9 CTF, 24 DM). Together with the zones above: 37 maps.
 - Unpack: 7-Zip on the `.exe`, then `tools/is5_extract.py data1.hdr data1.cab <out>`.
 
+`Reverb.txt` (`assets/ut99_patches/System`, copied to `System/` after an install) holds the rooms of 32 of those maps in our own format: numbers only, no Creative files. Made by `python tools/build_reverb.py <eal dir> <Maps dir>`, read by `AudioReverb.cpp`; DM-Morbias][ is missing because Creative's file is cut short.
+- `map <name>`; `room <12 numbers>` in the order of `ALReverbRoom`; `cells <x y z size>`, then one line with an octree: `+` is followed by its 8 parts, a letter is a room, `-` no reverb, `.` solid. Smallest cell 16 units.
+- `measured`: 25891 of 26155 actors (99.0%) get the room of the `.eal` data; the rest are within 16 units of a room boundary.
+- Maps not in the file use their `bReverbZone` zones (conversion is a `guess`, `ZoneRoom`).
+- Tried and dropped: one room per Unreal zone (71% agreement), nearest path point (90%).
+
 `.eal` is RIFF. `envp`: room names (32 bytes each) and `lisp`, 56 bytes per room, matching the EAX 2.0 listener struct (room, roomHF, rolloff, decay time, decay HF ratio, reflections, reflections delay, reverb, reverb delay, environment, size, diffusion, air absorption, flags). `matp`: occlusion/obstruction materials, 16 bytes.
 `gemp`/`gema`, 32-bit values:
 
 | Part | Size |
 |---|---|
-| Header: ?, zones Z, ?, nodes N, leaves L, default room | 6 |
-| Room per zone (-1: none) | Z |
-| Unknown tables, probably zone-to-zone materials | Z*(Z+3) |
+| Header: extra records E, zones Z, ?, nodes N, leaves L | 5 |
+| Extra records (only CTF-LavaGiant) | 4*E |
+| Room per zone (-1: none); zone 0 is the outside | Z |
+| Unknown tables, probably zone-to-zone materials | 1+Z*(Z+3) |
 | BSP nodes: point 3f, normal 3f, front, back, parent, 2 unknown; child high bit set = leaf | 11*N |
 | Leaves: ?, zone (-1: solid) | 2*L |
 | Box count, then boxes: material, min 3f, max 3f | 1+7*B |
 
-Position is (X, Z, -Y) of the Unreal location. `tools/eal_check.py <eal dir> <Maps dir>` puts 5138 of 5199 navigation points inside a zone over 31 files. Two files do not fit this layout: CTF-LavaGiant and DM-Morbias][. That each point gets the right room name is not verified.
+Position is (X, Z, -Y) of the Unreal location. Checked against the maps: 69 of 70 path points in water zones get an underwater room, 6 dry ones do.
 
 ## NEON vertex lighting
 `FLightManager::LightBatch` (`Render/Src/UnLight.cpp`) lights four mesh vertices at a time, for both mesh paths (`UnMeshRnLOD.h` for bots, `UnMeshRn.cpp` for classic meshes). Fog and projection stay scalar, as do unlit meshes and leftover vertices. It matched the scalar result on the device; the speed gain is negligible. Off switch: `debug.ut99.noneon=1`.

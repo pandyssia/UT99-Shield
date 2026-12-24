@@ -19,11 +19,37 @@ struct ALVoiceParams
 	FLOAT	Volume;
 	FLOAT	Radius;
 	FLOAT	Pitch;
+	FLOAT	Muffle;		// 0 clear, 1 fully behind a wall.
 };
 
-// Library control. ALStartup must run after OpenAudio and before samples load.
+// One room, in the units of AL_EFFECT_EAXREVERB.
+struct ALReverbRoom
+{
+	FLOAT	Gain, GainHF;
+	FLOAT	DecayTime, DecayHFRatio;
+	FLOAT	ReflectionsGain, ReflectionsDelay;
+	FLOAT	LateGain, LateDelay;
+	FLOAT	Density, Diffusion;
+	FLOAT	AirGainHF;
+	UBOOL	DecayHFLimit;
+};
+
+// Sound output modes.
+enum { ALOUT_Speakers=0, ALOUT_HeadphonesLight=1, ALOUT_HeadphonesFull=2 };
+
+// Reads an Android system property; Default if it is not set.
+INT		AudioOption( const char* Name, INT Default );
+void	AudioLog( const char* Format, ... );
+// Set by the launcher code when audio goes to headphones or Bluetooth.
+UBOOL	AudioHeadphonesConnected();
+
+// Library control, game thread only. Both may run while the mixer thread runs, but
+// no sample may be loaded: each mixer keeps sample data in its own form.
 UBOOL	ALStartup( INT OutputMode );
 void	ALShutdown();
+void	ALSetOutput( INT Output );					// Applied by the mixer thread.
+void	ALSetReverb( const ALReverbRoom* Room );	// NULL: off.
+void	ALSetReverbVolume( FLOAT Volume );			// 1: as authored, at most 2.
 UBOOL	ALActive();
 void	ALSetSpeedOfSound( FLOAT UnitsPerSecond );
 
@@ -50,5 +76,10 @@ void	ALRender( void* Buffer, INT Bytes );
 void	AudioStatsBegin();
 void	AudioStatsEffectsDone();
 void	AudioStatsEnd();
+
+// Rooms (AudioReverb.cpp): System/Reverb.txt, else the reverb set in the map's zones.
+void	RoomReset();
+UBOOL	RoomFind( ULevel* Level, const FVector& Location, ALReverbRoom& Room, INT& RoomId );
+void	RoomGeneric( ALReverbRoom& Room );
 
 #endif

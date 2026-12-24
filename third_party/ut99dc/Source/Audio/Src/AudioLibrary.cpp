@@ -70,9 +70,6 @@ UBOOL AudioInit( DWORD Rate, INT OutputMode, INT Latency )
 	// Create the thread sync mutex.
 	CreateAudioMutex(&Mutex);
 
-	// Optional OpenAL effects mixer.
-	ALStartup( OutputMode );
-
 	// Create the mixing thread.
 	AudioPaused = 1;
 	CreateAudioThread(&MixingThread, DoSound);

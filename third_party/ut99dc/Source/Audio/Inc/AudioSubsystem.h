@@ -91,6 +91,11 @@ class DLL_EXPORT_CLASS UGenericAudioSubsystem : public UAudioSubsystem
 	BITFIELD		UseDigitalMusic;
 	BITFIELD		ReverseStereo;
 	BITFIELD		Initialized;
+	BITFIELD		UseOpenAL;
+	BITFIELD		UseOcclusion;
+	INT				SoundOutput;	// 0 auto, 1 speakers, 2 headphones, 3 headphones HQ.
+	INT				ReverbMode;		// 0 off, 1 rooms from map data, 2 everywhere.
+	INT				ReverbVolume;	// 0 to 255, 128 is as authored.
 	FLOAT			AmbientFactor;
 	FLOAT			DopplerSpeed;
 	INT				Latency;
@@ -111,6 +116,16 @@ class DLL_EXPORT_CLASS UGenericAudioSubsystem : public UAudioSubsystem
 	BYTE			CurrentSection;
 	INT				FreeSlot;
 	FLOAT			MusicFade;
+	DOUBLE			OptionsTime;
+	UBOOL			MixerFailed;
+	INT				ActiveReverb;
+	UBOOL			ActiveOcclusion;
+	INT				CurrentRoom;
+	INT				CandidateRoom;
+	DOUBLE			RoomTime;
+	INT				MuffleFrame;
+	FLOAT			Muffle[MAX_EFFECTS_CHANNELS];
+	FLOAT			MuffleTarget[MAX_EFFECTS_CHANNELS];
 	
 	// Constructor.
 	UGenericAudioSubsystem();
@@ -138,6 +153,9 @@ class DLL_EXPORT_CLASS UGenericAudioSubsystem : public UAudioSubsystem
 	void PostRender( FSceneNode* Frame );
 
 	// Internal functions.
+	void ApplyOptions();
+	void SwitchMixer( UBOOL WantOpenAL );
+	void UpdateRoom( const FVector& Listener );
 	void SetVolumes();
 	void StopSound( INT Index );
 //	FPlayingSound* FindActiveSound( INT Id, INT& Index );

@@ -118,6 +118,143 @@ function FilterChanged()
 ''', after=False)
 
 
+def audio_window(t):
+    """3D sound settings, read by UGenericAudioSubsystem; all apply while playing."""
+    t = edit(t, "// Voice Messages\nvar UWindowCheckbox VoiceMessagesCheck;", """// 3D sound
+var bool bAudioReady;
+var UWindowCheckbox OpenALCheck;
+var localized string OpenALText;
+var localized string OpenALHelp;
+var UWindowComboControl OutputCombo;
+var localized string OutputText;
+var localized string OutputHelp;
+var localized string OutputModes[4];
+var UWindowComboControl ReverbCombo;
+var localized string ReverbText;
+var localized string ReverbHelp;
+var localized string ReverbModes[3];
+var UWindowHSliderControl ReverbSlider;
+var localized string ReverbVolumeText;
+var localized string ReverbVolumeHelp;
+var UWindowCheckbox MuffleCheck;
+var localized string MuffleText;
+var localized string MuffleHelp;
+
+""", after=False)
+    t = edit(t, """	SoundVolumeSlider.SetFont(F_Normal);
+	ControlOffset += 25;
+""", """
+	OpenALCheck = UWindowCheckbox(CreateControl(class'UWindowCheckbox', CenterPos, ControlOffset, CenterWidth, 1));
+	OpenALCheck.bChecked = bool(GetPlayerOwner().ConsoleCommand("get ini:Engine.Engine.AudioDevice UseOpenAL"));
+	OpenALCheck.SetText(OpenALText);
+	OpenALCheck.SetHelpText(OpenALHelp);
+	OpenALCheck.SetFont(F_Normal);
+	OpenALCheck.Align = TA_Left;
+	ControlOffset += 25;
+
+	OutputCombo = UWindowComboControl(CreateControl(class'UWindowComboControl', CenterPos, ControlOffset, CenterWidth, 1));
+	OutputCombo.SetText(OutputText);
+	OutputCombo.SetHelpText(OutputHelp);
+	OutputCombo.SetFont(F_Normal);
+	OutputCombo.SetEditable(False);
+	OutputCombo.AddItem(OutputModes[0]);
+	OutputCombo.AddItem(OutputModes[1]);
+	OutputCombo.AddItem(OutputModes[2]);
+	OutputCombo.AddItem(OutputModes[3]);
+	OutputCombo.SetSelectedIndex(Clamp(int(GetPlayerOwner().ConsoleCommand("get ini:Engine.Engine.AudioDevice SoundOutput")), 0, 3));
+	ControlOffset += 25;
+
+	ReverbCombo = UWindowComboControl(CreateControl(class'UWindowComboControl', CenterPos, ControlOffset, CenterWidth, 1));
+	ReverbCombo.SetText(ReverbText);
+	ReverbCombo.SetHelpText(ReverbHelp);
+	ReverbCombo.SetFont(F_Normal);
+	ReverbCombo.SetEditable(False);
+	ReverbCombo.AddItem(ReverbModes[0]);
+	ReverbCombo.AddItem(ReverbModes[1]);
+	ReverbCombo.AddItem(ReverbModes[2]);
+	ReverbCombo.SetSelectedIndex(Clamp(int(GetPlayerOwner().ConsoleCommand("get ini:Engine.Engine.AudioDevice ReverbMode")), 0, 2));
+	ControlOffset += 25;
+
+	ReverbSlider = UWindowHSliderControl(CreateControl(class'UWindowHSliderControl', CenterPos, ControlOffset, CenterWidth, 1));
+	ReverbSlider.SetRange(0, 255, 16);
+	ReverbSlider.SetValue(int(GetPlayerOwner().ConsoleCommand("get ini:Engine.Engine.AudioDevice ReverbVolume")));
+	ReverbSlider.SetText(ReverbVolumeText);
+	ReverbSlider.SetHelpText(ReverbVolumeHelp);
+	ReverbSlider.SetFont(F_Normal);
+	ControlOffset += 25;
+
+	MuffleCheck = UWindowCheckbox(CreateControl(class'UWindowCheckbox', CenterPos, ControlOffset, CenterWidth, 1));
+	MuffleCheck.bChecked = bool(GetPlayerOwner().ConsoleCommand("get ini:Engine.Engine.AudioDevice UseOcclusion"));
+	MuffleCheck.SetText(MuffleText);
+	MuffleCheck.SetHelpText(MuffleHelp);
+	MuffleCheck.SetFont(F_Normal);
+	MuffleCheck.Align = TA_Left;
+	ControlOffset += 25;
+
+	bAudioReady = True;
+""")
+    t = edit(t, "\tSoundVolumeSlider.WinLeft = CenterPos;\n", """
+	OpenALCheck.SetSize(CenterWidth-90+16, 1);
+	OpenALCheck.WinLeft = CenterPos;
+
+	OutputCombo.SetSize(CenterWidth, 1);
+	OutputCombo.WinLeft = CenterPos;
+	OutputCombo.EditBoxWidth = 90;
+
+	ReverbCombo.SetSize(CenterWidth, 1);
+	ReverbCombo.WinLeft = CenterPos;
+	ReverbCombo.EditBoxWidth = 90;
+
+	ReverbSlider.SetSize(CenterWidth, 1);
+	ReverbSlider.SliderWidth = 90;
+	ReverbSlider.WinLeft = CenterPos;
+
+	MuffleCheck.SetSize(CenterWidth-90+16, 1);
+	MuffleCheck.WinLeft = CenterPos;
+""")
+    t = edit(t, "\t\tcase SoundVolumeSlider:\n", """\t\tcase OpenALCheck:
+			SetAudioOption("UseOpenAL", string(OpenALCheck.bChecked));
+			break;
+		case OutputCombo:
+			SetAudioOption("SoundOutput", string(OutputCombo.GetSelectedIndex()));
+			break;
+		case ReverbCombo:
+			SetAudioOption("ReverbMode", string(ReverbCombo.GetSelectedIndex()));
+			break;
+		case ReverbSlider:
+			SetAudioOption("ReverbVolume", string(int(ReverbSlider.Value)));
+			break;
+		case MuffleCheck:
+			SetAudioOption("UseOcclusion", string(MuffleCheck.bChecked));
+			break;
+""", after=False)
+    t = edit(t, "function SoundQualityChanged()", """function SetAudioOption(string Option, string Value)
+{
+	if(bAudioReady)
+		GetPlayerOwner().ConsoleCommand("set ini:Engine.Engine.AudioDevice "$Option$" "$Value);
+}
+
+""", after=False)
+    return edit(t, '     VoiceMessagesText="Voice Messages"\n', '''     OpenALText="3D Sound"
+     OpenALHelp="Position sounds in 3D, with pitch changes, reverb and muffling. Unchecked uses the original, cheaper mixer."
+     OutputText="Sound Output"
+     OutputHelp="Auto uses Headphones for wired or Bluetooth headphones and Speakers for the tablet or HDMI. Headphones HQ is more precise but can cost frame rate."
+     OutputModes(0)="Auto"
+     OutputModes(1)="Speakers"
+     OutputModes(2)="Headphones"
+     OutputModes(3)="Headphones HQ"
+     ReverbText="Reverb"
+     ReverbHelp="Room echo. Map Rooms uses the rooms known for a map. Always adds a standard room where there is none."
+     ReverbModes(0)="Off"
+     ReverbModes(1)="Map Rooms"
+     ReverbModes(2)="Always"
+     ReverbVolumeText="Reverb Strength"
+     ReverbVolumeHelp="How loud the room echo is. The middle is the normal strength."
+     MuffleText="Muffle Through Walls"
+     MuffleHelp="Sounds behind walls lose their treble and some volume."
+''', after=False)
+
+
 def tools_menu(t):
     """Remove "Show Log": it opens a Windows log window that does not exist here."""
     t = edit(t, "Console, TimeDemo, ShowLog;", "Console, TimeDemo;", replace=True)
@@ -189,7 +326,8 @@ def main():
         subprocess.run([ucc, "batchexport", "UMenu.u", kind, ext, out], cwd=system, check=True,
                        stdout=subprocess.DEVNULL)
 
-    edits = {"UMenuVideoClientWindow": video_window, "UMenuToolsMenu": tools_menu}
+    edits = {"UMenuVideoClientWindow": video_window, "UMenuToolsMenu": tools_menu,
+             "UMenuAudioClientWindow": audio_window}
     for source in glob.glob(os.path.join(pkg_dir, "Classes", "*.uc")):
         text = open(source, encoding="latin-1", newline="").read().replace("\r\n", "\n")
 

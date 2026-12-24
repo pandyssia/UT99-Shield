@@ -6,6 +6,7 @@ set(SRC_FILES
   "Src/AudioLibrary.cpp"
   "Src/AudioMixer.cpp"
   "Src/AudioOpenAL.cpp"
+  "Src/AudioReverb.cpp"
   "Src/AudioSubsystem.cpp"
   "Src/FormatWAV.cpp"
 )
