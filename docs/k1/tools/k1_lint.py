@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """K1 static rules for the Shield Tablet (Tegra K1, Android 7.0) guidelines.
 
-Implements the rules in AGENTS.md section 3. Standard library only.
+This file is the only full list of the rules (see docs/contributing.md). Standard library only.
 
 Usage:
   python3 tools/k1_lint.py --root . --format github
   python3 tools/k1_lint.py --root . --changed-files changed.txt --format github
   python3 tools/k1_lint.py --root . --format text --fail-on none
+  python3 tools/k1_lint.py --list-rules
 
 Exit code: 1 if any `error` severity hit was found (unless --fail-on none), else 0.
 A hit is a prompt for review, not proof of a defect.
@@ -46,6 +47,9 @@ RULES = [
      "when alpha is not needed. Time the pass with real content."),
     ("K1-GL-005", r"\bglProgramBinary\s*\(", C_CPP, "knowledge", "notice",
      "Cache key should include GL_VERSION, GL_RENDERER and build fingerprint; OTA updates can invalidate binaries."),
+    ("K1-GL-006", r"\b[iu]vec[234]\b", SHADERS, "knowledge", "notice",
+     "Integer multiply, shift and int/float conversion run at about 1/6 of the float rate on Kepler. Use floats where "
+     "exact bits do not matter. Fine for texelFetch coordinates, masks and exact compares."),
     ("K1-VK-001", r"VK_FORMAT_R5G6B5_UNORM_PACK16", C_CPP, "measured", "notice",
      "Reported attachment- and blend-capable at runtime and renders correctly, contrary to the vkjson reading. "
      "Keep a runtime format-feature query."),
@@ -84,9 +88,12 @@ RULES = [
     ("K1-CPU-004", r"__attribute__\s*\(\(\s*(__)?packed|#pragma\s+pack\s*\(", C_CPP, "source-cited", "notice",
      "Unaligned accesses work but can cost extra cycles. Fine for file and network formats; "
      "check hot loops with PMU events 0x68 to 0x6A."),
+    ("K1-AUD-001", r"\bnew\s+AudioTrack\s*\(|\bAudioTrack\.Builder\b", JVM, "observed", "notice",
+     "On Android 7.0 a 32-bit app's AudioTrack thread can use a whole core. Call setPositionNotificationPeriod with "
+     "a finite period (no listener needed) and check the thread's CPU time."),
 ]
 
-# Rule discipline from AGENTS.md: only these evidence levels may use `error`.
+# Rule discipline from docs/contributing.md: only these evidence levels may use `error`.
 ERROR_OK = {"verified-log", "source-cited"}
 
 SKIP_DIRS = {".git", "node_modules", "build", ".gradle", ".cxx", ".idea", "__pycache__", "out"}
@@ -166,7 +173,13 @@ def main(argv=None):
     ap.add_argument("--changed-files", help="text file with one repo-relative path per line; lint only these")
     ap.add_argument("--format", choices=["github", "text"], default="github")
     ap.add_argument("--fail-on", choices=["error", "none"], default="error")
+    ap.add_argument("--list-rules", action="store_true", help="print all rules and exit")
     args = ap.parse_args(argv)
+
+    if args.list_rules:
+        for rid, _pat, globs, ev, sev, msg in RULES:
+            print(f"{rid} {sev} [{ev}] {' '.join(globs)}: {msg}")
+        return 0
 
     changed = None
     if args.changed_files:

@@ -28,6 +28,40 @@ The `UseVAO` ini option is ignored (the old path was broken).
 - With client arrays, a draw cost about 13 µs and a texture bind 3 to 5 µs.
 - The profiler that produced these numbers was removed. Recover it from git history at `dd2f8aa` if you need to measure again.
 
+### Build options compared (`measured`, CityIntro flyby, 1.2 sources plus the profiler)
+Game-thread hardware cycles per frame (`simpleperf stat`), 2 to 3 runs each.
+
+| Build | Mcycles per frame | vs ARM |
+|---|---|---|
+| ARM, `-O2` (1.2 release) | 9.8 | |
+| Thumb-2 | 9.55 | -2% (within noise) |
+| Thumb-2, `-O3` | 9.65 | -1% (within noise) |
+| Thumb-2, ThinLTO | 9.2 | -7% |
+| Thumb-2, PGO | 9.2 | -6% |
+| Thumb-2, ThinLTO and PGO | 9.25 | -6% (not additive) |
+
+- Frame time stayed at the 60 fps cap in all of them. Render-thread cycles did not change (7.5 to 7.6 M).
+- `libUnrealTournament.so` with symbols: ARM 11.5 MB, Thumb-2 10.6 MB.
+- Since 1.2 the build uses Thumb-2 with ThinLTO (`app/src/main/cpp/CMakeLists.txt`). ARM with LTO was not tested.
+- 11-bot `DM-Liandri` matches vary too much between runs to compare builds.
+- ARM build, 11 bots: game thread 12.7 ms CPU in a busy run, GPU 9.9 ms. In a CPU sample of that scene, BSP box traces (`FBoxLineCheckInfo::BoxLineCheck`, `SetupHulls`, `ClipTo` in `Engine/Src/UnTrace.cpp`) were about 1/5 of game-thread samples.
+
+### BSP box traces (`measured`)
+
+`Engine/Src/UnTrace.cpp`:
+- Level leaves are rejected by their bounding box before the hull planes are transformed (`MissesLeafBox`). In 11-bot `DM-Liandri` this rejects 99% of the solid leaves reached.
+- Empty children with no solid hull are not recursed into; the edge convolution skips its zero terms; hull flags are computed only when edges are clipped; box push-out uses `fabsf`.
+
+Old and new code timed on the same traces, in turns (branch `k1-profile`, variant `thumb-lto-verify`, `UT99_BOX_VERIFY`):
+- Line box traces take 36 to 37% less time (about 64 to 41 us per trace), in each of 4 matches.
+- Estimate from the totals: 3 to 4% of game-thread time in these matches.
+- No mismatch against the old code in any trace of the intro and 8 bot matches.
+- `simpleperf` sampling of separate matches could not resolve the difference (box symbols 12.8% old, 12.3% new): match to match variation is larger.
+
+
+### Profiling again
+Branch `k1-profile` (not for merge): the profiler restored, CI variants (`.github/workflows/profile.yml`), and `debug.ut99.map` to start in any map in debuggable builds. Use the `simpleperf` from NDK r16b; r21 and r23 die with SIGILL on this tablet.
+
 ### Open
 - With the render thread, p99 rose from 26.5 to 32.7 ms and frames over 33 ms from 0.27% to 0.83%. Cause unknown (CPU clock scaling is an untested guess).
 - Not locked at 60 fps in every fight. The thread can add one frame of input delay.
@@ -60,7 +94,7 @@ The owner reported the build working on the tablet (`c4af923`); the items were n
 
 | Feature | Where | Notes |
 |---|---|---|
-| Texture filtering menu (`TextureFiltering`: 0 trilinear, 1 bilinear, 2 to 16 anisotropic) | `UpdateTextureFilter`, video menu | Each anisotropy step costs fill time (`AGENTS.md`). `UseTrilinear` still applies at 0. |
+| Texture filtering menu (`TextureFiltering`: 0 trilinear, 1 bilinear, 2 to 16 anisotropic) | `UpdateTextureFilter`, video menu | Each anisotropy step costs fill time (`docs/k1/docs/rendering.md`). `UseTrilinear` still applies at 0. |
 | S3TC menu (`UseS3TC`, off by default) | `UploadTexture`, `UTexture::Lock`, video menu | DXT1 only. A compressed copy is used only if it is larger than the standard one. In a GOTY install most copies are the same size and only lose quality. |
 | Preload at map load | `Flush` and `PrecacheTexture` (driver), `SetViewport` (audio) | Uploads on the game thread. |
 | No menu on a stray touch in a match | `NSDLViewport.cpp`, finger down | A tap still opens it on the intro flyby. With touch controls off, a tap no longer opens it in a match. |

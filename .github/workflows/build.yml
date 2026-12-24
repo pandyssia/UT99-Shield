@@ -29,7 +29,7 @@ jobs:
             "ndk;23.2.8568313" "cmake;3.22.1" "build-tools;35.0.0" "platforms;android-35"
 
       - name: Static K1 checks
-        run: python3 tools/k1_lint.py --root . --format github --fail-on none
+        run: python3 docs/k1/tools/k1_lint.py --root . --format github --fail-on none
 
       - name: Build normal release APK (unsigned)
         run: |

@@ -1,16 +1,45 @@
 # K1 reference data: Shield Tablet (Tegra K1), Android 7.0
 
-Full platform facts, benchmark tables, cost model, open items and sources behind `AGENTS.md`.
-Evidence levels are defined in `AGENTS.md` section 1. Cross-references like "section 2c" in the text below point inside this file.
+Full platform facts, benchmark tables, cost model, open items and sources behind the other files. Advice is in the topic files, not here.
+Evidence levels are defined in `K1-GUIDE.md`. Cross-references like "section 2c" in the text below point inside this file.
 
-**Agents:** do not read this whole file. Open only the section a diff touches (routing table in `AGENTS.md` section 1).
+**Agents:** do not read this whole file. Open only the section you need: `grep -n '^##'` lists them.
 
 | Section | Contents |
 |---|---|
+| 1 | Fast and slow at a glance |
 | 2 | Verified platform facts: GL/Vulkan dumps (2a), Cortex-A15 CPU and PMU (2b), K1Bench measurements by phase (2c) |
 | 3 | Cost model |
 | 4 | Open items: do not assume |
 | 5 | Sources |
+
+## 1. Fast and slow at a glance
+
+Relative costs on this device. `measured` unless marked; numbers and test names are in section 2c.
+
+| Slow | Fast alternative | Difference |
+|---|---|---|
+| Integer multiply, shift and int/float conversion in shaders | Float multiply-add | about 6x (`knowledge`; direction `observed`) |
+| FP64 in shaders | FP32 | about 24x |
+| `sin` and similar | Multiply-add | about 10x |
+| Drawing back to front with a costly shader | Front to back | up to 15x (16 layers) |
+| Minified texture without mipmaps | With mipmaps | about 12x at 4x minification |
+| Sampling RGBA8 | ETC2, DXT1, ASTC 6x6 or 8x8 | 1.4 to 3.8x |
+| Anisotropic 16x on a steep surface | Trilinear | about 4x; 2x anisotropic costs 1.5x |
+| Rendering to or blending RGBA16F | RGBA8 | 2x |
+| Blending detailed content | Blending smooth content | 2x |
+| 4x MSAA | No MSAA | 2 to 2.5x per pass including resolve, more with many small triangles |
+| Compiling and linking a program | Loading its binary | about 40x |
+| Changing program every draw | Sorting by program | about 8 µs per switch, against 0.45 µs for a draw |
+| One draw call per object | Instancing or multi-draw indirect | 25x and more on the CPU |
+| `glBufferData` per batch for streamed data | Persistently mapped buffer (`GL_EXT_buffer_storage`) | clearly faster (`observed`) |
+| CPU reads of uncached mapped memory | Cached memory type | about 25x |
+| Atomics on a shared cache line, 4 threads | One 64-byte line each | about 9x |
+| Scalar VFP float loops | NEON | 3 to 5x |
+| Software integer divide | `sdiv` (`-mcpu=cortex-a15`) | about 8x |
+| `fmaf` without VFPv4 (software call) | One `vfma` (`-mfpu=neon-vfpv4`) | large (`observed`) |
+
+**Makes no difference here:** `mediump` or `lowp` instead of `highp`; `glInvalidateFramebuffer`; load op DONT_CARE instead of LOAD; more than two threads for memory-bound work; hand-written NEON copies into mapped memory instead of `memcpy` (`observed`); coherent against explicitly flushed mapping (`observed`).
 
 ---
 
@@ -41,7 +70,7 @@ Evidence levels are defined in `AGENTS.md` section 1. Cross-references like "sec
 | 2 GB RAM shared by CPU and GPU; 1920x1200 display | `source-cited` |
 | CUDA: `__ldg` is documented only for compute capability 3.5 | `source-cited` |
 
-**Not covered by either dump (treat as `unverified`):** EGL extensions (including `EGL_ANDROID_presentation_time` and `EGL_KHR_create_context_no_error`), refresh rate, thermal behavior, NVIDIA's sustained-performance support, `tegrastats` and `dumpsys SurfaceFlinger --latency` availability, and CUDA runtime presence on the production image. GL limits, CPU clocks, memory bandwidth and an estimate of the busy GPU clock are now measured (section 2c). The dumps also do not state the OS build, so confirm they came from the Android 7.0 image (record `Build.FINGERPRINT` or `getprop ro.build.version.release` beside every dump).
+**Not covered by either dump (treat as `unverified`):** most EGL extensions (including `EGL_KHR_create_context_no_error`), thermal behavior, NVIDIA's sustained-performance support, `tegrastats` and `dumpsys SurfaceFlinger --latency` availability, and CUDA runtime presence on the production image. GL limits, CPU clocks, memory bandwidth and an estimate of the busy GPU clock are now measured (section 2c). `observed` in real use: one display mode at 60 Hz, `EGL_ANDROID_presentation_time` present, `EGL_ANDROID_get_frame_timestamps` absent. The dumps also do not state the OS build, so confirm they came from the Android 7.0 image (record `Build.FINGERPRINT` or `getprop ro.build.version.release` beside every dump).
 
 Vulkan instance extensions are now measured (phase 5): `VK_KHR_surface`, `VK_KHR_android_surface`, `VK_EXT_debug_report`; no `VK_EXT_debug_utils`; no layers; a Vulkan 1.0 loader (`vkEnumerateInstanceVersion` absent).
 
@@ -126,13 +155,13 @@ Sources: ARM Cortex-A15 MPCore TRM **r3p3** (DDI 0438H, "TRM"), which matches th
 | 0x74 / 0x75 | ASE_SPEC / VFP_SPEC | NEON and VFP instruction mix |
 | 0x7C, 0x7D, 0x7E | ISB_SPEC, DSB_SPEC, DMB_SPEC | Barrier instructions |
 
-**Derived metrics** (`knowledge`; these are standard definitions, not stated by the TRM): IPC = 0x08 / 0x11; L1D miss ratio = 0x03 / 0x04; L2 miss ratio = 0x17 / 0x16; branch mispredicts per 1000 instructions = 0x10 / 0x08 x 1000 (raw counts do not depend on how 0x12 is defined). With only six counters, measure no more than six events per run, or the tool multiplexes and scales the counts. Whether a non-root `simpleperf` or `perf` run can read the PMU on this Android 7.0 build is `unverified`.
+**Derived metrics** (`knowledge`; these are standard definitions, not stated by the TRM): IPC = 0x08 / 0x11; L1D miss ratio = 0x03 / 0x04; L2 miss ratio = 0x17 / 0x16; branch mispredicts per 1000 instructions = 0x10 / 0x08 x 1000 (raw counts do not depend on how 0x12 is defined). With only six counters, measure no more than six events per run, or the tool multiplexes and scales the counts. Whether a non-root `simpleperf` or `perf` run can read the PMU on this Android 7.0 build is `unverified`; sampling with the software event `cpu-clock` works (`measuring.md`).
 
 **Other cores.** The PG also contains advice written for the Cortex-A8 and Cortex-A9 (for example a VFP/NEON mixing penalty on the A9). It is not stated for the A15, so do not apply it unless a source or a measurement says otherwise (`source-cited`).
 
 ### 2c. Measured on the device (K1Bench)
 
-All rows are `measured` unless marked. 
+All rows are `measured` unless marked. Android build: `nvidia/sb_na_wf/shieldtablet:7.0/NRD90M/1928188_904.2811`.
 
 #### Phase 1: CPU and memory
 
@@ -252,6 +281,7 @@ Same harness as phase 2.
 | Vulkan draw (CPU), lean path | 0.40 µs (GL 1.04 µs with a UBO range bind, same test) | `measured` (2c) |
 | Program switch per draw (CPU) | GL about 7.7 µs; Vulkan pipeline bind about 0.4 µs CPU + 0.7 µs GPU | `measured` (2c) |
 | Shader ALU, Vulkan | about 144–157 GFLOPS vs GL 238 (same shader) | `measured` (2c) |
+| Integer multiply, shift, int/float conversion in shaders | about 1/6 of the float multiply-add rate (32 against 192 per clock) | `knowledge`; direction `observed` |
 | FP64 shader rate | about 12 GFLOPS | `measured` (2c) |
 | Program / pipeline creation | cold 6–16 ms; cached 0.2–0.5 ms | `measured` (2c) |
 
@@ -261,7 +291,7 @@ Overdraw tends to hit bandwidth before the 4-ROP limit. These numbers set expect
 
 ## 4. Open items: do not assume
 
-- EGL extension support: presentation time, no-error context
+- EGL extension support: no-error context
 - `tegrastats` and `dumpsys SurfaceFlinger --latency` availability on this image
 - CUDA runtime on the production image
 - GPU clock steps below 852 MHz, how fast the GPU clock recovers after idling between frames, and thermal behavior under sustained load (busy clock and bandwidth are estimated in 2c)
@@ -271,13 +301,16 @@ Overdraw tends to hit bandwidth before the 4-ROP limit. These numbers set expect
 - The tablet's GPU clocks, DRAM type and frequency, and what makes its kernel switch to the companion core (CPU clock range is measured in 2b; no switch was seen in phase 1 tests)
 - Whether sustained-performance mode, touch boosts or a busy render thread raise CPU clocks during a 60 Hz frame loop
 - ASTC decode speed with real encoder output (phase 2 used random legal blocks)
-- Whether the K1's PMU exposes every event in the r3p3 TRM table, and whether a non-root `simpleperf` or `perf` run can read it on Android 7.0
+- Whether the K1's PMU exposes every event in the r3p3 TRM table, and whether a non-root `simpleperf` run can read hardware counters on Android 7.0. The software event `cpu-clock` works with `run-as` on a debuggable app (`observed`)
 - The GPU's texture-unit count (not stated in the NVIDIA whitepaper or datasheet; an earlier third-party figure of 8 was removed). FP64 is now measured at about 1/24 of FP32 (phase 5)
 - Why the same shader runs about 35% slower under Vulkan than under GL (phase 6; untested hypothesis: loop overhead in the SPIR-V path)
 - Compositor cost of a Vulkan swapchain with IDENTITY instead of the ROTATE_90 `currentTransform`
 - The datasheet's "5x MSAA" statement versus the Vulkan dump's 1/2/4/8 sample counts
 - Whether a `-mfpu=neon-vfpv4` build runs correctly on the original Shield Tablet (it ran correctly on the Shield Tablet K1)
 - Huge-page or large-mapping support for game allocations on this image
+- The exact rate of integer shader operations: only the direction is confirmed, a K1Bench test would settle it
+- When a clear before a full-screen pass pays off. `rendering.md` says to clear every reused target (`measured`, phase 3), but clearing targets that a single opaque full-screen pass then overwrote changed nothing in real use (`observed`). Phase 3 also found opaque writes ROP-bound, which would explain it
+- Whether audio through OpenSL ES hits the same Android 7.0 `AudioTrack` thread problem
 - The ARM NEON Programmer's Guide (DEN0018), which the PG points to for NEON programming, was not read
 
 ---

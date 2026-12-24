@@ -52,6 +52,16 @@ FBox UModel::GetRenderBoundingBox( const AActor* Owner, UBOOL Exact )
    Primitive BoxCheck support.
 ---------------------------------------------------------------------------------------*/
 
+// FBoxPushOut without the branches Abs() compiles to; hot in box traces.
+static inline FLOAT BoxPushOutFast( const FVector& N, const FVector& Size )
+{
+#ifdef __GNUC__
+	return __builtin_fabsf(N.X*Size.X) + __builtin_fabsf(N.Y*Size.Y) + __builtin_fabsf(N.Z*Size.Z);
+#else
+	return FBoxPushOut( N, Size );
+#endif
+}
+
 //
 // Info used by all hull box collision routines.
 //
@@ -120,10 +130,6 @@ struct FBoxCheckInfo
 				Hull = Hull.TransformPlaneByOrtho( Coords );
 			if( HullNodes[NumHulls] & 0x40000000 )
 				Hull = Hull.Flip();
-			Flags[NumHulls]
-			=	((Hull.X < 0.0) ? CV_XM : (Hull.X > 0.0) ? CV_XP : 0)
-			|	((Hull.Y < 0.0) ? CV_YM : (Hull.Y > 0.0) ? CV_YP : 0)
-			|	((Hull.Z < 0.0) ? CV_ZM : (Hull.Z > 0.0) ? CV_ZP : 0);
 		}
 
 		// Get precomputed maxima.
@@ -134,6 +140,18 @@ struct FBoxCheckInfo
 #endif
 		Box.Min.X = Temp[0]; Box.Min.Y = Temp[1]; Box.Min.Z = Temp[2];
 		Box.Max.X = Temp[3]; Box.Max.Y = Temp[4]; Box.Max.Z = Temp[5];
+	}
+	// Only the edge clipping needs these, and most leaves are rejected before it.
+	void SetupFlags()
+	{
+		for( INT i=0; i<NumHulls; i++ )
+		{
+			const FPlane& Hull = Hulls[i];
+			Flags[i]
+			=	((Hull.X < 0.0) ? CV_XM : (Hull.X > 0.0) ? CV_XP : 0)
+			|	((Hull.Y < 0.0) ? CV_YM : (Hull.Y > 0.0) ? CV_YP : 0)
+			|	((Hull.Z < 0.0) ? CV_ZM : (Hull.Z > 0.0) ? CV_ZP : 0);
+		}
 	}
 	/*void NewSetupHulls( const FBspNode& Node )
 	{
@@ -147,13 +165,12 @@ struct FBoxCheckInfo
 };
 
 // Hull edge convolution macro.
-#define CONVOLVE_EDGE(a,b,c,mask) \
+#define CONVOLVE_EDGE(a,b,c,mask,U,V) \
 { \
 	if( (Or2 & (mask)) == (mask) ) \
 	{ \
-		FVector C1 = FVector(a,b,c)^Hulls[i]; \
-		FVector C2 = FVector(a,b,c)^Hulls[j]; \
-		if( (C1 | C2) > 0.001 ) \
+		/* (axis^Hulls[i])|(axis^Hulls[j]), without the zero terms. */ \
+		if( Hulls[i].U*Hulls[j].U + Hulls[i].V*Hulls[j].V > 0.001 ) \
 		{ \
 			FVector I,D;\
 			FIntersectPlanes2( I, D, Hulls[i], Hulls[j] ); \
@@ -188,15 +205,16 @@ struct FBoxCheckInfo
 			goto NoBlock; \
 	\
 	/* Check collision against hull edges. */ \
+	SetupFlags(); \
 	for( INT i=0; i<NumHulls; i++ ) \
 	{ \
 		for( int j=0; j<i; j++ ) \
 		{ \
 			/* Convolve with edge. */ \
 			INT Or2 = Flags[i] | Flags[j]; \
-			CONVOLVE_EDGE(1,0,0,CV_XM|CV_XP); \
-			CONVOLVE_EDGE(0,1,0,CV_YM|CV_YP); \
-			CONVOLVE_EDGE(0,0,1,CV_ZM|CV_ZP); \
+			CONVOLVE_EDGE(1,0,0,CV_XM|CV_XP,Z,Y); \
+			CONVOLVE_EDGE(0,1,0,CV_YM|CV_YP,Z,X); \
+			CONVOLVE_EDGE(0,0,1,CV_ZM|CV_ZP,Y,X); \
 		} \
 	} \
 	unguardSlow; \
@@ -510,6 +528,7 @@ struct FBoxLineCheckInfo : public FBoxCheckInfo
 	FVector				Vector;
 	FLOAT				Dist;
 	UBOOL				DidHit;
+	const FVector		PushExtent;
 
 	// Constructor.
 	FBoxLineCheckInfo
@@ -528,28 +547,57 @@ struct FBoxLineCheckInfo : public FBoxCheckInfo
 	,	Vector			(InEnd-InStart)
 	,	Dist			(Vector.Size())
 	,	DidHit			(0)
+	,	PushExtent		(InExtent * 1.1)
 	{}
 
 	// Tracer.
-	UBOOL ClipTo( const FPlane& Hull, INT Item )
+	// Narrow the [In,Out] time span by one plane, given both endpoint distances.
+	// Returns 0 once nothing is left; Entered is set if this plane moved In.
+	static inline UBOOL ClipSpan( FLOAT D0, FLOAT D1, FLOAT PushOut, FLOAT& In, FLOAT& Out, UBOOL& Entered )
 	{
-		guardSlow(ClipTo);
-		FLOAT PushOut = FBoxPushOut( Hull, Extent );
-		FLOAT D0      = Hull.PlaneDot(Start);
-		FLOAT D1      = Hull.PlaneDot(End);
-
 		FLOAT AdjD0 = D0-PushOut;
 		if( D0>D1 && AdjD0>=-PushOut && AdjD0<0 )
 			AdjD0 = 0.0;
 
 		FLOAT T = (AdjD0)/(D0-D1);
 
-		if     ( (D0-D1) < -0.00001       )	{ if( T < T1 ) { T1 = T; }                  }
-		else if( (D0-D1) > +0.00001       ) { if( T > T0 ) { T0 = T; LocalHit = Hull; } }
-		else if( D0>PushOut && D1>PushOut ) { return 0;                                 }
+		if     ( (D0-D1) < -0.00001       )	{ if( T < Out ) { Out = T; }               }
+		else if( (D0-D1) > +0.00001       ) { if( T > In  ) { In  = T; Entered = 1; }  }
+		else if( D0>PushOut && D1>PushOut ) { return 0;                                }
 
-		return T0 < T1;
+		return In < Out;
+	}
+	UBOOL ClipTo( const FPlane& Hull, INT Item )
+	{
+		guardSlow(ClipTo);
+		UBOOL Entered = 0;
+		UBOOL Result  = ClipSpan( Hull.PlaneDot(Start), Hull.PlaneDot(End), BoxPushOutFast(Hull,Extent), T0, T1, Entered );
+		if( Entered )
+			LocalHit = Hull;
+		return Result;
 		unguardSlow;
+	}
+	// Reject a level leaf by its bounding box before transforming its hull planes.
+	// CLIP_COLLISION_PRIMITIVE clips these same six planes after the hull planes,
+	// and more planes only narrow the span, so nothing rejected here could hit.
+	UBOOL MissesLeafBox( const FBspNode& Node ) const
+	{
+		const INT* Leaf = &Model.LeafHulls( (INT)Node.iCollisionBound );
+		INT Num = 0;
+		while( Num<ARRAY_COUNT(Hulls) && Leaf[Num]!=INDEX_NONE )
+			Num++;
+		const FLOAT* B = (const FLOAT*)&Model.LeafHulls( (INT)Node.iCollisionBound + Num + 1 );
+
+		const FLOAT X = Abs(Extent.X), Y = Abs(Extent.Y), Z = Abs(Extent.Z);
+		FLOAT In = -1.0, Out = Hit.Time;
+		UBOOL Entered = 0;
+		return
+			!ClipSpan( -Start.Z - (FLOAT)(0.1-B[2]), -End.Z - (FLOAT)(0.1-B[2]), Z, In, Out, Entered )
+		||	!ClipSpan(  Start.Z - (FLOAT)(B[5]+0.1),  End.Z - (FLOAT)(B[5]+0.1), Z, In, Out, Entered )
+		||	!ClipSpan( -Start.X - (FLOAT)(0.1-B[0]), -End.X - (FLOAT)(0.1-B[0]), X, In, Out, Entered )
+		||	!ClipSpan(  Start.X - (FLOAT)(B[3]-0.1),  End.X - (FLOAT)(B[3]-0.1), X, In, Out, Entered )
+		||	!ClipSpan( -Start.Y - (FLOAT)(0.1-B[1]), -End.Y - (FLOAT)(0.1-B[1]), Y, In, Out, Entered )
+		||	!ClipSpan(  Start.Y - (FLOAT)(B[4]-0.1),  End.Y - (FLOAT)(B[4]-0.1), Y, In, Out, Entered );
 	}
 	void BoxLineCheck( INT iParent, INT iNode, UBOOL IsFront, UBOOL Outside )
 	{
@@ -561,35 +609,30 @@ struct FBoxLineCheckInfo : public FBoxCheckInfo
 			FPlane          Plane      = Owner ? Node.Plane.TransformPlaneByOrtho(Coords) : Node.Plane;
 			FLOAT           D0         = Plane.PlaneDot(Start);
 			FLOAT           D1         = Plane.PlaneDot(End);
-			FLOAT           PushOut    = FBoxPushOut( Plane, Extent *1.1 );
+			FLOAT           PushOut    = BoxPushOutFast( Plane, PushExtent );
 			UBOOL           Use[2]     = {D0<=PushOut || D1<=PushOut, D0>=-PushOut || D1>=-PushOut};
 			UBOOL           FrontFirst = D0 >= D1;
 
 			// Traverse down nearest side then furthest side.
-#ifdef PLATFORM_DREAMCAST
-			BoxLineCheck( iNode, (INT)Node.iChild[FrontFirst], FrontFirst, Node.ChildOutside(FrontFirst, Outside) );
-#else
-			BoxLineCheck( iNode, Node.iChild[FrontFirst], FrontFirst, Node.ChildOutside(FrontFirst, Outside) );
-#endif
+			// An empty child only needs a call when it is a solid leaf with a hull.
+			INT   iChild       = (INT)Node.iChild[FrontFirst];
+			UBOOL ChildOut     = Node.ChildOutside(FrontFirst, Outside);
+			if( iChild!=INDEX_NONE || (!ChildOut && (INT)Node.iCollisionBound!=INDEX_NONE) )
+				BoxLineCheck( iNode, iChild, FrontFirst, ChildOut );
 			if( !Use[1-FrontFirst] )
 				return;
 
 			iParent = iNode;
-#ifdef PLATFORM_DREAMCAST
 			iNode   = (INT)Node.iChild[ 1-FrontFirst ];
-#else
-			iNode   = Node.iChild[ 1-FrontFirst ];
-#endif
 			Outside = Node.ChildOutside( 1-FrontFirst, Outside );
 			IsFront = !FrontFirst;
 		}
 		const FBspNode& Parent = Model.Nodes(iParent);
-#ifdef PLATFORM_DREAMCAST
 		if( Outside==0 && (INT)Parent.iCollisionBound!=INDEX_NONE )
-#else
-		if( Outside==0 && Parent.iCollisionBound!=INDEX_NONE )
-#endif
 		{
+			if( !Owner && MissesLeafBox(Parent) )
+				return;
+
 			// Init.
 			SetupHulls(Parent);
 			T0       = -1.0; 
