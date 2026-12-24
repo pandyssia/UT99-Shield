@@ -35,6 +35,7 @@
 
 #include "AudioLibrary.h"
 #include "AudioMixer.h"
+#include "AudioOpenAL.h"
 #include "AudioCore.h"
 #include "AudioSubsystem.h"
 #include "FormatWAV.h"

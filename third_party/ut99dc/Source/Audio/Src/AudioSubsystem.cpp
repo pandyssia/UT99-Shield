@@ -30,6 +30,14 @@ UGenericAudioSubsystem::UGenericAudioSubsystem()
 	CurrentSection		= 255;
 	FreeSlot			= 0;
 	LastTime			= appSeconds();
+	OptionsTime			= 0.0;
+	MixerFailed			= 0;
+	ActiveReverb		= 0;
+	ActiveOcclusion		= 0;
+	CurrentRoom			= INDEX_NONE;
+	CandidateRoom		= INDEX_NONE;
+	RoomTime			= 0.0;
+	MuffleFrame			= 0;
 	
 	unguard;
 }
@@ -59,6 +67,21 @@ void UGenericAudioSubsystem::StaticConstructor()
 	new(GetClass(),TEXT("SoundVolume"),     RF_Public)UByteProperty  (CPP_PROPERTY(SoundVolume    ), TEXT("Audio"), CPF_Config );
 	new(GetClass(),TEXT("AmbientFactor"),   RF_Public)UFloatProperty (CPP_PROPERTY(AmbientFactor  ), TEXT("Audio"), CPF_Config );
 	new(GetClass(),TEXT("DopplerSpeed"),    RF_Public)UFloatProperty (CPP_PROPERTY(DopplerSpeed   ), TEXT("Audio"), CPF_Config );
+	// Neighbouring bools get successive bit masks (UBoolProperty::Link), and the defaults
+	// below set the first bit: keep another type between these two.
+	new(GetClass(),TEXT("UseOpenAL"),       RF_Public)UBoolProperty  (CPP_PROPERTY(UseOpenAL      ), TEXT("Audio"), CPF_Config );
+	new(GetClass(),TEXT("SoundOutput"),     RF_Public)UIntProperty   (CPP_PROPERTY(SoundOutput    ), TEXT("Audio"), CPF_Config );
+	new(GetClass(),TEXT("ReverbMode"),      RF_Public)UIntProperty   (CPP_PROPERTY(ReverbMode     ), TEXT("Audio"), CPF_Config );
+
+	new(GetClass(),TEXT("ReverbVolume"),    RF_Public)UIntProperty   (CPP_PROPERTY(ReverbVolume   ), TEXT("Audio"), CPF_Config );
+	new(GetClass(),TEXT("UseOcclusion"),    RF_Public)UBoolProperty  (CPP_PROPERTY(UseOcclusion   ), TEXT("Audio"), CPF_Config );
+
+	// Defaults for settings files that do not have these yet.
+	UseOpenAL    = 1;
+	UseOcclusion = 1;
+	SoundOutput  = 0;
+	ReverbMode   = 1;
+	ReverbVolume = 128;
 
 	unguard;
 }
@@ -77,7 +100,12 @@ void UGenericAudioSubsystem::PostEditChange()
 	Channels 		= Clamp(Channels,0,MAX_EFFECTS_CHANNELS);
 	DopplerSpeed    = Clamp(DopplerSpeed,1.f,100000.f);
 	AmbientFactor   = Clamp(AmbientFactor,0.f,10.f);
+	SoundOutput     = Clamp(SoundOutput,0,3);
+	ReverbMode      = Clamp(ReverbMode,0,2);
+	ReverbVolume    = Clamp(ReverbVolume,0,255);
 	SetVolumes();
+	OptionsTime     = 0.0;	// Apply at the next Update.
+	MixerFailed     = 0;
 
 	unguard;
 }
@@ -163,6 +191,7 @@ UBOOL UGenericAudioSubsystem::Init()
 	USound::Audio = this;
 	UMusic::Audio = this;
 	Initialized = 1;
+	ApplyOptions();
 
 	debugf( NAME_Init, TEXT("Generic audio subsystem initialized.") );
 	return 1;
@@ -221,6 +250,10 @@ void UGenericAudioSubsystem::SetViewport( UViewport* InViewport )
 			SetVolumes();			
 		}
 	}
+
+	RoomReset();
+	CurrentRoom = CandidateRoom = INDEX_NONE;
+	ALSetReverb( NULL );
 
 	// Called after every map load: load its sounds now instead of when each is first heard.
 	if( Viewport )
@@ -464,11 +497,144 @@ void UGenericAudioSubsystem::RenderAudioGeometry( FSceneNode* Frame )
 	unguard;
 }
 
+//
+// How much of a sound is blocked by the level: 0 none, 0.5 partly, 1 fully.
+// Doors and lifts do not count.
+//
+static FLOAT SoundMuffle( ULevel* Level, const FVector& Listener, FVector Source, FLOAT Radius )
+{
+	guardSlow(SoundMuffle);
+	const FLOAT Distance = (Source - Listener).Size();
+	if( !Level || !Level->Model || Distance<64.f || Distance>=Radius )
+		return 0.f;
+
+	// Impacts and many ambient sounds sit on or in a wall: test from just in front of it.
+	Source += (Listener - Source) * (Min( 32.f, 0.5f*Distance ) / Distance);
+	UModel* Model = Level->Model;
+	if( Model->FastLineCheck( Source, Listener ) )
+		return 0.f;
+	if( Model->PointRegion( Level->GetLevelInfo(), Source ).iLeaf==INDEX_NONE )
+		return 0.f;
+	return Model->FastLineCheck( Source + FVector(0,0,48), Listener ) ? 0.5f : 1.f;
+	unguardSlow;
+}
+
+//
+// Applies the sound settings. Everything here can change while playing.
+//
+void UGenericAudioSubsystem::ApplyOptions()
+{
+	guard(UGenericAudioSubsystem::ApplyOptions);
+	OptionsTime = appSeconds();
+
+	INT Output = SoundOutput==1 ? ALOUT_Speakers : SoundOutput==2 ? ALOUT_HeadphonesLight : SoundOutput==3 ? ALOUT_HeadphonesFull
+		: AudioHeadphonesConnected() ? ALOUT_HeadphonesLight : ALOUT_Speakers;
+	ALSetOutput( Clamp( AudioOption( "debug.ut99.openal_mode", Output ), 0, 2 ) );
+
+	const UBOOL WantOpenAL = AudioOption( "debug.ut99.openal", UseOpenAL ) != 0;
+	if( WantOpenAL != ALActive() && !(WantOpenAL && MixerFailed) )
+		SwitchMixer( WantOpenAL );
+
+	const INT WantReverb = AudioOption( "debug.ut99.openal_reverb", ReverbVolume>0 ? ReverbMode : 0 );
+	ALSetReverbVolume( ReverbVolume/128.f );
+	if( WantReverb != ActiveReverb )
+	{
+		ActiveReverb = WantReverb;
+		CurrentRoom = CandidateRoom = INDEX_NONE;
+		ALSetReverb( NULL );
+	}
+	ActiveOcclusion = AudioOption( "debug.ut99.openal_occlusion", UseOcclusion ) != 0;
+	unguard;
+}
+
+//
+// Changes between the original mixer and OpenAL. They keep samples in different
+// forms, so all loaded sounds are read again. Music goes on.
+//
+void UGenericAudioSubsystem::SwitchMixer( UBOOL WantOpenAL )
+{
+	guard(UGenericAudioSubsystem::SwitchMixer);
+	const DOUBLE StartTime = appSeconds();
+	for( INT i=0; i<Channels; i++ )
+		StopSound( i );
+
+	TArray<USound*> Reload;
+	for( TObjectIterator<USound> It; It; ++It )
+	{
+		if( It->Handle && It->Handle!=(void*)-1 )
+		{
+			UnloadSample( (Sample*)It->Handle );
+			It->Handle = NULL;
+			Reload.AddItem( *It );
+		}
+	}
+
+	if( WantOpenAL )
+	{
+		MixerFailed = !ALStartup( OutputMode );
+		// The Android settings file has no DopplerSpeed; 9000 is the Windows default.
+		ALSetSpeedOfSound( DopplerSpeed>=100.f ? DopplerSpeed : 9000.f );
+	}
+	else
+	{
+		ALShutdown();
+	}
+	CurrentRoom = CandidateRoom = INDEX_NONE;
+
+	for( INT i=0; i<Reload.Num(); i++ )
+		RegisterSound( Reload(i) );
+	AudioLog( "Mixer: %s, %i sounds reloaded, %i ms", ALActive() ? "OpenAL" : "original", Reload.Num(), (INT)(1000.0*(appSeconds()-StartTime)) );
+	unguard;
+}
+
+//
+// Picks the reverb for the listener's room.
+//
+void UGenericAudioSubsystem::UpdateRoom( const FVector& Listener )
+{
+	guard(UGenericAudioSubsystem::UpdateRoom);
+	const DOUBLE Now = appSeconds();
+	if( ActiveReverb<=0 || !Viewport->Actor || Now - RoomTime < 0.1 )
+		return;
+	RoomTime = Now;
+
+	ALReverbRoom Room;
+	INT RoomId = -2;
+	UBOOL Found = RoomFind( Viewport->Actor->GetLevel(), Listener, Room, RoomId );
+	if( !Found )
+	{
+		RoomId = -2;
+		if( ActiveReverb>=2 )
+		{
+			RoomId = -3;
+			RoomGeneric( Room );
+			Found = 1;
+		}
+	}
+
+	// Two equal results in a row: do not flicker in a doorway.
+	if( RoomId==CandidateRoom && RoomId!=CurrentRoom )
+	{
+		CurrentRoom = RoomId;
+		ALSetReverb( Found ? &Room : NULL );
+		AudioLog( "Reverb room %i: %s, decay %.1f s, at %.0f %.0f %.0f", RoomId, Found ? "on" : "none", Found ? Room.DecayTime : 0.f,
+			Listener.X, Listener.Y, Listener.Z );
+	}
+	CandidateRoom = RoomId;
+	unguard;
+}
+
 void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 {
 	guard(UGenericAudioSubsystem::Update);
 	if( !Viewport )
 		return;
+
+	// The menu, the headphone jack and the debug properties can all change these.
+	if( appSeconds() - OptionsTime > 0.5 )
+		ApplyOptions();
+	if( ALActive() )
+		UpdateRoom( Coords.Origin );
 	
 	// Lock to sync sound.
 	ALock;
@@ -541,6 +707,8 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 
 	// Update all active sounds.
 	guard(UpdateSounds);
+	ALBeginUpdates();
+	MuffleFrame++;
 	for( INT Index=0; Index<Channels; Index++ )
 	{
 		FPlayingSound& Playing = PlayingSounds[Index];
@@ -568,6 +736,42 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 			// Compute the spatialization.
 			FVector Location = Playing.Location.TransformPointBy( Coords );
 			FLOAT   PanAngle = appAtan2(Location.X, Abs(Location.Z));
+
+			// OpenAL does panning, distance, Doppler and pitch itself.
+			if( ALActive() )
+			{
+				ALVoiceParams Params;
+				Params.X = ReverseStereo ? -Location.X : Location.X;
+				Params.Y = Location.Y;
+				Params.Z = Location.Z;
+				// As in the original mixer, the listener's own velocity is ignored,
+				// so sounds the listener makes must not shift either.
+				FVector Velocity(0,0,0);
+				if( Playing.Actor && Playing.Actor!=ViewActor )
+					Velocity = Playing.Actor->Velocity.TransformVectorBy( Coords );
+				Params.VX = ReverseStereo ? -Velocity.X : Velocity.X;
+				Params.VY = Velocity.Y;
+				Params.VZ = Velocity.Z;
+				Params.Volume = Playing.Volume * EFFECT_FACTOR;
+				Params.Radius = Playing.Radius;
+				Params.Pitch  = Playing.Pitch;
+
+				// Trace each sound every fourth frame and fade between results.
+				if( !ActiveOcclusion || Playing.Actor==ViewActor )
+					Muffle[Index] = MuffleTarget[Index] = 0.f;
+				else if( !Playing.Channel )
+					Muffle[Index] = MuffleTarget[Index] = SoundMuffle( ViewActor->GetLevel(), Coords.Origin, Playing.Location, Playing.Radius );
+				else if( ((MuffleFrame + Index) & 3) == 0 )
+					MuffleTarget[Index] = SoundMuffle( ViewActor->GetLevel(), Coords.Origin, Playing.Location, Playing.Radius );
+				const FLOAT MuffleStep = 8.f * DeltaTime;
+				Muffle[Index] += Clamp( MuffleTarget[Index] - Muffle[Index], -MuffleStep, MuffleStep );
+				Params.Muffle = Muffle[Index];
+				if( Playing.Channel )
+					ALUpdateVoice( Playing.Channel, Params );
+				else
+					Playing.Channel = ALStartVoice( Index, GetSound(Playing.Sound), Params );
+				continue;
+			}
 
 			// Despatialize sounds when you get real close to them.
 			FLOAT CenterDist  = 0.1*Playing.Radius;
@@ -625,6 +829,7 @@ void UGenericAudioSubsystem::Update( FPointRegion Region, FCoords& Coords )
 			}
 		}
 	}
+	ALEndUpdates();
 	unguard;
 
 	// Unlock before touching UMusic lazy payloads. RegisterMusic/LoadMusic use the

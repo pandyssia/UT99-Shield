@@ -98,6 +98,7 @@ struct Sample
 	DWORD	LoopEnd;		// End of loop in samples.
 	DWORD	SamplesPerSec;	// Samples per second.
 	void*	Data;			// Data.
+	DWORD	ALBuffer;		// OpenAL buffer, 0 if none.
 };
 
 struct Voice

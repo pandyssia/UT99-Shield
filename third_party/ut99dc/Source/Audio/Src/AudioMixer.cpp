@@ -30,6 +30,7 @@ void* DoSound(void* Arguments)
 	// UT99-Shield: the mixer must not be starved or short device buffers underrun.
 	SDL_SetThreadPriority( SDL_THREAD_PRIORITY_TIME_CRITICAL );
 #endif
+	ALMixerThreadStart();
 	// Allocate the mixing buffer.
 	ALock;
 	MixBuffer = appMalloc(BufferSize, TEXT("Mixing Buffer"));
@@ -42,9 +43,12 @@ void* DoSound(void* Arguments)
 		{
 			case SOUND_MIXING:
 				ALock;
+				AudioStatsBegin();
 				// Empty the mixing buffer.
 				appMemset(MixBuffer, 0, BufferSize);
-				for (i=0; i<AUDIO_TOTALVOICES; i++)
+				if (ALActive() && !AudioPaused)
+					ALRender(MixBuffer, BufferSize);
+				for (i=0; i<AUDIO_TOTALVOICES && !ALActive(); i++)
 				{
 					// Get an enabled and active voice.
 					if ((Voices[i].State&VOICE_ENABLED) && (Voices[i].State&VOICE_ACTIVE) && !AudioPaused)
@@ -66,7 +70,9 @@ void* DoSound(void* Arguments)
 					}
 				}
 				// Mix tracker/UMX music after sound effects.
+				AudioStatsEffectsDone();
 				MixMusicIntoBuffer();
+				AudioStatsEnd();
 				AUnlock;
 				Task = SOUND_PLAYING;
 				break;
