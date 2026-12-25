@@ -17,7 +17,7 @@ Tools, in `UT99_TOOLS` (default `D:/Recomp/android-tools`, shared with other pro
 
 `sdkmanager` on Windows: `cmd` splits package names at `;`. List them in a file and use `--package_file`.
 
-GitHub Actions still builds on push, but there are no published releases.
+This is the only build: GitHub Actions is no longer used, and there are no published releases.
 
 ## Unattended test match
 

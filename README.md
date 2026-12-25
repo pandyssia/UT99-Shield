@@ -77,9 +77,9 @@ Android system properties: `adb shell setprop <name> <value>`, then restart the 
 
 ## Building
 
-GitHub Actions (`.github/workflows/build.yml`) builds the release APK on every push and pull request and uploads it as `UT99-Shield-apk`. It signs with the `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` secrets (first key; key password equals store password); without them the APK is unsigned.
+On Windows with Git Bash: `bash tools/build_local.sh` builds OpenAL Soft and the APK ([docs/local-build.md](docs/local-build.md)).
 
-Locally: Android SDK, NDK 27.3.13750724 (r27d) and CMake 3.22.1, then `./gradlew buildNormalApk`. Flavors: [BUILD-FLAVORS.md](BUILD-FLAVORS.md). Build options such as `UT99_SHIELD_K1_TUNE` go in `externalNativeBuild.cmake` in `app/build.gradle`.
+Elsewhere: Android SDK, NDK 27.3.13750724 (r27d) and CMake 3.22.1, then `tools/build_openal.sh` (3D sound; optional) and `./gradlew buildNormalApk`. Flavors: [BUILD-FLAVORS.md](BUILD-FLAVORS.md). Build options such as `UT99_SHIELD_K1_TUNE` go in `externalNativeBuild.cmake` in `app/build.gradle`.
 
 ## More documentation
 

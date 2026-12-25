@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds OpenAL Soft for the Shield and puts libopenal.so where Gradle packages it.
 # Usage: tools/build_openal.sh <NDK r27 folder> <folder with cmake and ninja>
-# Runs on Linux (GitHub Actions) and in Git Bash on Windows.
+# Runs on Linux and in Git Bash on Windows.
 set -euo pipefail
 NDK=$1
 BIN=$2

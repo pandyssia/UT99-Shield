@@ -37,13 +37,11 @@ Other docs, open only when needed: `docs/port-notes.md` (changes made, measureme
 - On pause, the context must be back on the game thread before SDL backs it up (the event watch in `UT99GLThread.cpp`). Test Home and resume after touching this.
 
 ### Build, install, test
-- Build locally: `bash tools/build_local.sh`, APK in `dist/` (`docs/local-build.md`). It makes a separate test app, `com.ast.ut99.dev`.
-- GitHub Actions also builds (`.github/workflows/build.yml`), which signs the APK and uploads the `UT99-Shield-apk` artifact. Compiler errors appear as annotations. A new push cancels the running build.
+- Build locally only: `bash tools/build_local.sh`, APK in `dist/` (`docs/local-build.md`), then `adb install -r`. GitHub Actions is no longer used; do not add workflows.
 - Work is pushed to `master` on `origin` (`pandyssia/UT99-Shield`). `upstream` is `Andiweli/UT99-Android`.
-- Downloading the artifact needs the owner's GitHub sign-in: ask them to place `UT99-Shield-apk.zip` in the repo root. Extract it into a new folder outside the repo, then `adb install -r`.
 - `adb` is at `platform-tools/adb.exe` (local, not in git). In Git Bash, set `MSYS_NO_PATHCONV=1` for device paths.
-- Package `com.ast.ut99`; the game runs in process `com.ast.ut99:game`.
-- Engine log on the device: `/sdcard/Android/data/com.ast.ut99/files/UT99/System/UT99Android.log`. Off by default except critical errors; `setprop debug.ut99.log 1` to enable.
+- Package `com.ast.ut99.dev` (shown as "Unreal Tournament"), the only one on the tablet; the game runs in process `com.ast.ut99.dev:game`. A build without `-Put99Dev` is `com.ast.ut99`.
+- Engine log on the device: `/sdcard/Android/data/com.ast.ut99.dev/files/UT99/System/UT99Android.log`. Off by default except critical errors; `setprop debug.ut99.log 1` to enable.
 - Runtime switches are `debug.ut99.*` system properties (`docs/port-notes.md`). Restart the game after `setprop`.
 
 ### Source conventions
