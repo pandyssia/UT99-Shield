@@ -60,7 +60,7 @@ Old and new code timed on the same traces, in turns (branch `k1-profile`, varian
 
 
 ### Profiling again
-Branch `k1-profile` (not for merge): the profiler restored, CI variants (`.github/workflows/profile.yml`), and `debug.ut99.map` to start in any map in debuggable builds. Use the `simpleperf` from NDK r16b; r21 and r23 die with SIGILL on this tablet.
+Branch `k1-profile` (not for merge; deleted 2026-12-24, last commit `d0aca5f`, kept outside git: `git fetch dist/k1-profile.bundle k1-profile:k1-profile`): the profiler restored, CI variants (`.github/workflows/profile.yml`), and `debug.ut99.map` to start in any map in debuggable builds. Use the `simpleperf` from NDK r16b; r21 and r23 die with SIGILL on this tablet.
 
 ### Open
 - With the render thread, p99 rose from 26.5 to 32.7 ms and frames over 33 ms from 0.27% to 0.83%. Cause unknown (CPU clock scaling is an untested guess).
